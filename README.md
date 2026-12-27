@@ -1,17 +1,52 @@
 # Tidebar
 
-A new taskbar, Start and Alt+Tab for Windows 11, in one file of 2 MB.
+A replacement for the taskbar, Start and Alt+Tab of Windows 11, written in Rust. It is one file of 2 MB with everything inside. It needs no administrator rights, has no account and sends no telemetry.
 
-[Website](https://karim-khiami.github.io/tidebar-downloads/) · [Download tidebar.exe](https://github.com/Karim-Khiami/tidebar-downloads/releases/latest/download/tidebar.exe) · [All versions](https://github.com/Karim-Khiami/tidebar-downloads/releases)
+[Website, where you can try the looks](https://karim-khiami.github.io/tidebar-downloads/) · [Download tidebar.exe](https://github.com/Karim-Khiami/tidebar-downloads/releases/latest/download/tidebar.exe) · [All versions](https://github.com/Karim-Khiami/tidebar-downloads/releases)
 
 ![A desktop with Tidebar: a strip at the top, widgets on the right and the bar below](docs/desk.png)
 
-Open the file, and it asks what you want. Yes installs it in the place of the Windows taskbar. No only shows it beside your normal taskbar, and nothing changes on your PC.
+This is an early version. It was built and tested on one PC with one screen.
+
+## Try it
+
+Open `tidebar.exe`, and it asks what you want. Yes installs it in the place of the Windows taskbar. No only shows it beside your normal taskbar, and nothing changes on your PC.
 
 The file isn't signed, so Windows may warn you about an unknown publisher. Each release has the SHA-256 of its file.
 
-This is an early version. It was built and tested on one PC with one screen.
-
 To get the Windows taskbar back, right-click the clock on the bar and choose Quit, or open "Restore the Windows taskbar" in Start. To remove Tidebar, use the Windows settings, under Apps.
 
-This project has the website and the downloads. The source code isn't public.
+## Is it safe?
+
+These are the places to look at first:
+
+- The keyboard: [`crates/platform/src/hook.rs`](crates/platform/src/hook.rs) sees which keys are pressed, because Tidebar reacts to the Windows key and Alt+Tab. [`crates/core/src/keyboard.rs`](crates/core/src/keyboard.rs) decides what happens with them. It keeps no record of them, and the hook is removed while a full-screen game runs.
+- The network: [`crates/platform/src/weather.rs`](crates/platform/src/weather.rs) is the only part that goes online. It asks open-meteo.com for the weather, after you turn that on.
+- The taskbar: [`crates/shell/src/guard.rs`](crates/shell/src/guard.rs) is the second process that brings the Windows taskbar back if the main one crashes or is ended.
+
+On 27 December 2026, 0 of 70 scanners on VirusTotal flagged version 0.3.1. [This is the report](https://www.virustotal.com/gui/file/f1f99854c658878b326c4f7880dde968fcdac7b3f461b7f7304e8bb003ac7577).
+
+## Build it
+
+You need Windows 11, Rust 1.101 and the C++ build tools of Visual Studio.
+
+```powershell
+cargo build --release
+cargo test --workspace
+target\release\tidebar.exe --try
+```
+
+The last command shows your own build beside the normal taskbar. Close it with a right click on the bar, or with `tidebar.exe --quit`.
+
+| Crate | Job |
+| --- | --- |
+| `crates/core` | All decisions, with unit tests and without Windows calls |
+| `crates/platform` | Everything that talks to Windows |
+| `crates/ui` | Paints the bar and its panels |
+| `crates/shell` | The program: commands, main loop and guard |
+
+`tools/live_test.py` tests a build with real windows in `--try`. The folder `docs` is the website.
+
+## Licence
+
+[MIT](LICENSE). The licences of the crates inside the program are in [`crates/shell/licences.txt`](crates/shell/licences.txt).

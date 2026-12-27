@@ -1,0 +1,32 @@
+"""Tests --try and the guard with real processes, in about three minutes.
+
+Only uses --try, so the taskbar is never touched. The parts live_bar.py and
+live_desk.py need the keyboard focus, so they run one after the other. Next to
+the second one, live_ends.py ends bars in every possible way.
+
+Usage: python -X utf8 tools/live_test.py [path to tidebar.exe]
+"""
+
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+
+
+def begin(part):
+    line = [sys.executable, "-X", "utf8", HERE / f"live_{part}.py", *sys.argv[1:]]
+    return part, subprocess.Popen(line, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
+
+
+def show(started):
+    """What a part printed, and whether everything in it was good."""
+    part, process = started
+    text, _ = process.communicate()
+    print(f"== {part}\n{text}", flush=True)
+    return process.returncode == 0
+
+
+good = [show(begin("bar"))]
+good += [show(part) for part in [begin("desk"), begin("ends")]]
+sys.exit(not all(good))

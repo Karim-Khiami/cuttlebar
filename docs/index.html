@@ -21,26 +21,40 @@
   <nav>
     <a class="glass" href="#top" id="top"><img src="icon.svg" alt="" width="20" height="20"> Tidebar</a>
     <div class="glass">
-      <a href="#start">Start</a>
+      <a href="#looks">Looks</a>
       <a href="#panels">Panels</a>
       <a href="#safe">Safety</a>
+      <a href="https://github.com/Karim-Khiami/tidebar-downloads">GitHub</a>
       <a href="#download">Download</a>
     </div>
   </nav>
   <div class="title">
     <h1>A new taskbar for Windows 11</h1>
     <p>Tidebar replaces the taskbar, Start and Alt+Tab. It is one small file that needs no administrator rights. Quit it, and the normal taskbar is back.</p>
-    <p class="get"><a class="button" href="https://github.com/Karim-Khiami/tidebar-downloads/releases/latest/download/tidebar.exe">Download for Windows 11</a> <span>Free, <span data-size>2.1 MB</span></span></p>
+    <p class="get"><a class="button" href="https://github.com/Karim-Khiami/tidebar-downloads/releases/latest/download/tidebar.exe">Download for Windows 11</a> <a class="button second" href="#looks">Try the looks here</a> <span>Free and open source, <span data-size>2.1 MB</span></span></p>
   </div>
-  <div class="pick glass" role="group" aria-label="Look of the bar">
-    <div class="styles" role="group" aria-label="Style"></div>
-    <div class="themes" role="group" aria-label="Theme"></div>
-  </div>
-  <div class="bar"><img id="bar" src="bars/harbor-aurora.png" width="1920" height="120" alt="Tidebar in the style Harbor and the theme Aurora"></div>
+  <div class="bar"><img src="bars/harbor-aurora.png" width="1920" height="120" alt="Tidebar in the style Harbor and the theme Aurora"></div>
 </header>
 
 <main>
-<section class="deep" id="start">
+<section class="deep" id="looks">
+  <div class="intro">
+    <h2>Try the looks before you download</h2>
+    <p>Choose a style and a theme, or click on the bar to open something. These are pictures from the program itself. On your PC, it shows your own apps.</p>
+  </div>
+  <div class="tester">
+    <div class="stage"><div id="screen"><img class="wall" src="sea.svg" alt=""><div class="panel" hidden><i></i><img alt=""></div><div class="taskbar"><i></i><img src="bars/harbor-aurora.png" alt="Tidebar in the style Harbor and the theme Aurora"></div></div></div>
+    <div class="choices">
+      <div role="group" aria-labelledby="style-name"><span id="style-name">Style</span><div id="style"></div></div>
+      <div role="group" aria-labelledby="theme-name"><span id="theme-name">Theme</span><div id="theme"></div></div>
+      <div role="group" aria-labelledby="open-name"><span id="open-name">Open</span><div id="open"></div></div>
+      <div role="group" aria-labelledby="wall-name"><span id="wall-name">Background</span><div id="wall"></div></div>
+    </div>
+  </div>
+  <p class="after">In Tidebar, type the name of a look in Start, like "pebble" or "ember", and the bar changes. Dark and Light take their accent color from your wallpaper, and an eighth theme, Auto, switches between the two. The settings also have the size of the bar, its corners, its place, how clear the glass is and how open apps are marked.</p>
+</section>
+
+<section class="deeper" id="start">
   <div class="split">
     <div>
       <h2>Start answers while you type</h2>
@@ -57,7 +71,7 @@
   </div>
 </section>
 
-<section class="deeper" id="panels">
+<section class="deep" id="panels">
   <h2>What opens from the bar</h2>
   <div class="panels">
     <figure class="wide"><img src="quick.png" loading="lazy" alt="Quick settings with tiles for Wi-Fi, Bluetooth, keep awake and theme, and sliders for brightness and volume"><figcaption><b>Quick settings</b> Wi-Fi and Bluetooth, the volume of each app, brightness, and a switch that keeps the PC awake.</figcaption></figure>
@@ -70,14 +84,29 @@
 </section>
 
 <section class="sun" id="safe">
-  <h2>You always get the Windows taskbar back</h2>
+  <div class="split check">
+    <div>
+      <h2>Is it safe?</h2>
+      <p>You can check that yourself. All of the code is on GitHub under the MIT licence, so anyone can read it, change it and build the program from it.</p>
+      <p>The download was also sent to VirusTotal, which runs it past many virus scanners. On 27 December 2026, 0 of 70 flagged version 0.3.1. A clean scan is a good sign, but it can't prove that a file is harmless. The open code is there for that.</p>
+      <p class="get"><a class="button dark" href="https://github.com/Karim-Khiami/tidebar-downloads">Read the code on GitHub</a> <a href="https://www.virustotal.com/gui/file/f1f99854c658878b326c4f7880dde968fcdac7b3f461b7f7304e8bb003ac7577">Open the full scan report</a></p>
+    </div>
+    <figure data-scan="f1f99854c658878b326c4f7880dde968fcdac7b3f461b7f7304e8bb003ac7577">
+      <a href="https://www.virustotal.com/gui/file/f1f99854c658878b326c4f7880dde968fcdac7b3f461b7f7304e8bb003ac7577"><picture><source media="(max-width: 700px)" srcset="scan-phone.jpg" width="808" height="962"><img src="scan.jpg" width="1280" height="800" loading="lazy" alt="The page of VirusTotal for tidebar.exe: 0 of 70, no security vendors flagged this file as malicious"></picture></a>
+      <figcaption>The result on virustotal.com for tidebar.exe 0.3.1</figcaption>
+    </figure>
+  </div>
+  <h2 class="next">You always get the Windows taskbar back</h2>
   <div class="cases">
     <div><h3>You quit Tidebar</h3><p>Right-click the clock and choose Quit. The taskbar is there again, set up the way it was.</p></div>
     <div><h3>It crashes, or you end it in Task Manager</h3><p>A second small process waits for exactly that and restores the taskbar.</p></div>
     <div><h3>You want to be sure</h3><p>"Restore the Windows taskbar" is in the Start menu and works without the bar.</p></div>
     <div><h3>A full-screen game starts</h3><p>The bar hides, and Tidebar stops listening to the keyboard until the game is over.</p></div>
   </div>
-  <p class="private">There is no account and no telemetry. Tidebar goes online for one thing, the weather, and only after you turn it on. Then it sends the place you typed to open-meteo.com. It changes no system files and doesn't inject code into other programs.</p>
+  <div class="private">
+    <p>There is no account and no telemetry. Tidebar goes online for one thing, the weather, and only after you turn it on. Then it sends the place you typed to open-meteo.com. It changes no system files and doesn't inject code into other programs.</p>
+    <p>To react to the Windows key and Alt+Tab, it has to see which keys are pressed. It doesn't save them, and you can turn each key off in the settings. This is <a href="https://github.com/Karim-Khiami/tidebar-downloads/blob/main/crates/platform/src/hook.rs">the code that does it</a>.</p>
+  </div>
 </section>
 
 <section class="deep" id="download">
@@ -108,6 +137,7 @@
 
 <footer>
   <span>Tidebar <span data-version>0.3.1</span></span>
+  <a href="https://github.com/Karim-Khiami/tidebar-downloads">Source code (MIT licence)</a>
   <a href="https://github.com/Karim-Khiami/tidebar-downloads/releases">All versions</a>
   <span>Windows is a trademark of Microsoft. Tidebar is not made by Microsoft.</span>
 </footer>
@@ -117,45 +147,109 @@
   const styles = ["Tide", "Pebble", "Deck", "Harbor", "Shore", "Buoys", "Drift", "Skiff"];
   // Name, glass and accent.
   const themes = [["Dark", "#20262E", "#E3A57D"], ["Light", "#F6F7F9", "#A2502C"], ["Midnight", "#0B1530", "#74B8FF"], ["Aurora", "#1F1442", "#62E8B4"], ["Ember", "#35140C", "#FF9C50"], ["Blossom", "#F1E3FA", "#B32F62"], ["Sand", "#F2E0C5", "#8F4A12"]];
-  const bar = document.getElementById("bar");
-  const file = (style, theme) => `bars/${style}-${theme}.png`.toLowerCase();
-  let style = "Harbor", theme = "Aurora", wanted = "";
+  const panels = [["Nothing", ""], ["Start", "start"], ["Quick settings", "quick"], ["Music", "pill"], ["Calendar", "day"]];
+  const walls = [["Evening", "sea"], ["Morning", "morning"], ["Night", "night"]];
+  // Size of each panel, and for each style where its left edge is from the middle and its lower edge from below. Written by tools/site.py.
+  const places = {"start": {"size": [850, 618], "tide": [-425, 105], "pebble": [-425, 97], "deck": [-425, 80], "harbor": [-425, 100], "shore": [-425, 75], "buoys": [-425, 92], "drift": [-425, 96], "skiff": [-425, 68]}, "quick": {"size": [466, 520], "tide": [86, 105], "pebble": [63, 98], "deck": [41, 80], "harbor": [78, 100], "shore": [485, 75], "buoys": [83, 93], "drift": [85, 96], "skiff": [-43, 69]}, "pill": {"size": [425, 340], "tide": [-89, 105], "pebble": [-106, 98], "deck": [-110, 80], "harbor": [-101, 100], "shore": [-950, 75], "buoys": [-80, 93], "drift": [-90, 96], "skiff": [-170, 69]}, "day": {"size": [431, 723], "tide": [206, 105], "pebble": [178, 97], "deck": [173, 80], "harbor": [196, 100], "shore": [520, 75], "buoys": [196, 92], "drift": [201, 96], "skiff": [81, 68]}};
+  // Where a click on the picture of the bar opens something: Start, the song, the signs and the clock, each from and to.
+  const zones = {
+    tide: [488, 562, 950, 1233, 1246, 1340, 1340, 1447], pebble: [518, 580, 942, 1207, 1225, 1310, 1310, 1417],
+    deck: [502, 558, 945, 1195, 1205, 1290, 1290, 1435], harbor: [492, 575, 945, 1215, 1235, 1330, 1330, 1440],
+    shore: [780, 825, 0, 250, 1750, 1835, 1835, 1920], buoys: [501, 560, 970, 1232, 1246, 1335, 1335, 1432],
+    drift: [495, 562, 957, 1228, 1246, 1335, 1335, 1440], skiff: [600, 645, 906, 1113, 1123, 1205, 1205, 1332],
+  };
+  const order = ["start", "pill", "quick", "day"];
+  // The pictures are of a screen with this size. Around a panel, they have some of its shadow.
+  const WIDE = 1920, HIGH = 1200, SHADOW = 26, BELOW = 6;
+  const screen = document.getElementById("screen");
+  const [wall, panel, bar] = screen.children;
+  const picture = (layer) => layer.lastElementChild;
+  const look = { style: "harbor", theme: "aurora", open: "start", wall: "sea" };
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  let turn = 0;
+
+  async function load(file) {
+    const image = new Image();
+    image.src = file;
+    await image.decode();
+    return image.src;
+  }
+
+  // Behind the picture is glass with the same shape, which blurs the background like the program does.
+  function put(layer, file, words) {
+    picture(layer).src = file;
+    picture(layer).alt = words;
+    layer.firstElementChild.style.maskImage = `url("${file}")`;
+  }
 
   async function show() {
-    for (const b of document.querySelectorAll(".pick button")) {
-      b.setAttribute("aria-pressed", String(b.value === style || b.value === theme));
+    for (const b of document.querySelectorAll(".choices button")) {
+      b.setAttribute("aria-pressed", String(look[b.dataset.kind] === b.value));
     }
-    const next = new Image();
-    next.src = wanted = file(style, theme);
-    // The old bar stays until the new one can be drawn.
-    try { await next.decode(); } catch { return; }
-    if (next.src.endsWith(wanted) && wanted === file(style, theme)) {
-      bar.src = next.src;
-      bar.alt = `Tidebar in the style ${style} and the theme ${theme}`;
-      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-        bar.animate([{ transform: "translateY(18px)", opacity: 0.4 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "cubic-bezier(.2,.9,.3,1.2)" });
-      }
+    const mine = ++turn, { style, theme, open } = look;
+    // What is on the screen stays until everything new can be drawn.
+    let files;
+    try {
+      files = await Promise.all([load(`${look.wall}.svg`), load(`bars/${style}-${theme}.png`), open && load(`panels/${open}-${theme}.png`)]);
+    } catch { return; }
+    if (mine !== turn) return;
+    const moved = picture(bar).src !== files[1], opened = picture(panel).src !== files[2] || panel.hidden;
+    wall.src = files[0];
+    const name = (kind) => document.querySelector(`#${kind} [aria-pressed="true"]`).textContent;
+    put(bar, files[1], `Tidebar in the style ${name("style")} and the theme ${name("theme")}`);
+    panel.hidden = !open;
+    let middle = WIDE / 2;
+    if (open) {
+      const { size: [wide, high], [style]: [x, bottom] } = places[open];
+      put(panel, files[2], `${name("open")} in the theme ${name("theme")}`);
+      panel.style.width = `${(wide + 2 * SHADOW) / WIDE * 100}%`;
+      panel.style.left = `${(WIDE / 2 + x - SHADOW) / WIDE * 100}%`;
+      panel.style.bottom = `${(bottom - BELOW) / HIGH * 100}%`;
+      // On a phone, only a part of the screen fits. It has to be the part with the panel.
+      if (style === "shore" && open !== "start") middle = open === "pill" ? 500 : WIDE - 500;
+    }
+    screen.style.setProperty("--middle", middle / WIDE);
+    if (still.matches) return;
+    if (moved) bar.animate([{ transform: "translateY(12px)" }, { transform: "none" }], { duration: 240, easing: "cubic-bezier(.2,.9,.3,1.2)" });
+    if (open && opened) panel.animate([{ transform: "translateY(16px)" }, { transform: "none" }], { duration: 240, easing: "cubic-bezier(.2,.9,.3,1.1)" });
+  }
+
+  function add(kind, list, paint) {
+    const row = document.getElementById(kind);
+    for (const [name, value, accent] of list) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.dataset.kind = kind;
+      button.textContent = name;
+      button.value = paint ? name.toLowerCase() : value;
+      paint?.(button, value, accent);
+      button.addEventListener("click", () => { look[kind] = button.value; show(); });
+      row.append(button);
     }
   }
 
-  function add(row, name, choose, paint) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.value = name;
-    button.id = `pick-${name.toLowerCase()}`;
-    paint(button);
-    button.addEventListener("click", () => { choose(); show(); });
-    document.querySelector(row).append(button);
-  }
-  for (const name of styles) add(".styles", name, () => { style = name; }, (b) => { b.textContent = name; });
-  for (const [name, glass, accent] of themes) {
-    add(".themes", name, () => { theme = name; }, (b) => {
-      b.title = name;
-      b.setAttribute("aria-label", name);
-      b.style.setProperty("--glass", glass);
-      b.style.setProperty("--accent", accent);
-    });
-  }
+  const zone = (event) => {
+    const box = screen.getBoundingClientRect();
+    const x = (event.clientX - box.left) / box.width * WIDE;
+    if ((box.bottom - event.clientY) / box.height * HIGH > 105) return "";
+    const at = zones[look.style];
+    return order.find((_, n) => x >= at[2 * n] && x < at[2 * n + 1]) ?? "";
+  };
+  screen.addEventListener("mousemove", (event) => { screen.style.cursor = zone(event) ? "pointer" : ""; });
+  screen.addEventListener("click", (event) => {
+    const hit = zone(event);
+    if (!hit && !event.target.matches(".wall")) return;
+    look.open = hit === look.open ? "" : hit;
+    show();
+  });
+
+  add("style", styles.map((s) => [s, s.toLowerCase()]));
+  add("theme", themes, (button, glass, accent) => {
+    button.style.setProperty("--glass", glass);
+    button.style.setProperty("--accent", accent);
+  });
+  add("open", panels);
+  add("wall", walls);
   show();
 }
 </script>
