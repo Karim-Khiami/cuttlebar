@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tidebar: a new taskbar for Windows 11</title>
+<meta name="description" content="Tidebar replaces the taskbar, Start and Alt+Tab of Windows 11. Eight shapes, eight themes, one small file. Quit it, and the normal taskbar is back.">
+<meta property="og:title" content="Tidebar: a new taskbar for Windows 11">
+<meta property="og:description" content="Eight shapes, eight themes, one small file. Quit it, and the normal taskbar is back.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://karim-khiami.github.io/tidebar-downloads/desk.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#1B2B4C">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="hero">
+  <img class="sea" src="sea.svg" alt="">
+  <nav>
+    <a class="glass" href="#top" id="top"><img src="icon.svg" alt="" width="20" height="20"> Tidebar</a>
+    <div class="glass">
+      <a href="#start">Start</a>
+      <a href="#panels">Panels</a>
+      <a href="#safe">Safety</a>
+      <a href="#download">Download</a>
+    </div>
+  </nav>
+  <div class="title">
+    <h1>A new taskbar for Windows 11</h1>
+    <p>Tidebar replaces the taskbar, Start and Alt+Tab. It is one small file that needs no administrator rights. Quit it, and the normal taskbar is back.</p>
+    <p class="get"><a class="button" href="https://github.com/Karim-Khiami/tidebar-downloads/releases/latest/download/tidebar.exe">Download for Windows 11</a> <span>Free, <span data-size>2.1 MB</span></span></p>
+  </div>
+  <div class="pick glass" role="group" aria-label="Look of the bar">
+    <div class="styles" role="group" aria-label="Style"></div>
+    <div class="themes" role="group" aria-label="Theme"></div>
+  </div>
+  <div class="bar"><img id="bar" src="bars/harbor-aurora.png" width="1920" height="120" alt="Tidebar in the style Harbor and the theme Aurora"></div>
+</header>
+
+<main>
+<section class="deep" id="start">
+  <div class="split">
+    <div>
+      <h2>Start answers while you type</h2>
+      <p>Press the Windows key and type. Apps, files and Windows settings are in one list, and some answers don't need an app at all.</p>
+      <dl class="try">
+        <div><dt>no</dt><dd>Notepad, Sticky Notes, your notes for the trip</dd></div>
+        <div><dt>5 ft 10 in to cm</dt><dd>177.8 cm, and Enter copies it</dd></div>
+        <div><dt>timer 25</dt><dd>25 minutes, counted down on the bar</dd></div>
+        <div><dt>bluetooth</dt><dd>The right page of the Windows settings</dd></div>
+        <div><dt>ember</dt><dd>A new theme, without opening the settings</dd></div>
+      </dl>
+    </div>
+    <img src="start.png" width="1100" height="773" loading="lazy" alt="Start in the theme Ember, with a search field and the apps of Windows">
+  </div>
+</section>
+
+<section class="deeper" id="panels">
+  <h2>What opens from the bar</h2>
+  <div class="panels">
+    <figure class="wide"><img src="quick.png" loading="lazy" alt="Quick settings with tiles for Wi-Fi, Bluetooth, keep awake and theme, and sliders for brightness and volume"><figcaption><b>Quick settings</b> Wi-Fi and Bluetooth, the volume of each app, brightness, and a switch that keeps the PC awake.</figcaption></figure>
+    <figure class="pill"><img src="pill.png" loading="lazy" alt="A panel with the song that plays, its volume and four timers"><figcaption><b>Music and timers</b> The song that plays is on the bar. A click shows the rest.</figcaption></figure>
+    <figure class="day"><img src="day.png" loading="lazy" alt="A calendar with the weather above it and three notifications below it"><figcaption><b>Your day</b> A calendar with the notifications of Windows, and the weather if you turn it on.</figcaption></figure>
+    <figure class="desk"><img src="desk.png" loading="lazy" alt="A whole desktop with a strip at the top, widgets on the right and the bar below"><figcaption><b>The rest of the desktop</b> A strip at the top with a menu for the window in front, and widgets that lie behind your windows. Both can be turned off.</figcaption></figure>
+    <figure class="half"><img src="search.png" loading="lazy" alt="A search for the letters n and o, with Notepad as the first result"><figcaption><b>Search</b> Entries you open often move up in the list.</figcaption></figure>
+    <figure class="half"><img src="settings.png" loading="lazy" alt="The settings window with rows for style, theme, accent color, corners and glass"><figcaption><b>Settings</b> Shape, corners, glass, size and place of the bar. Every key it takes over has a switch.</figcaption></figure>
+  </div>
+</section>
+
+<section class="sun" id="safe">
+  <h2>You always get the Windows taskbar back</h2>
+  <div class="cases">
+    <div><h3>You quit Tidebar</h3><p>Right-click the clock and choose Quit. The taskbar is there again, set up the way it was.</p></div>
+    <div><h3>It crashes, or you end it in Task Manager</h3><p>A second small process waits for exactly that and restores the taskbar.</p></div>
+    <div><h3>You want to be sure</h3><p>"Restore the Windows taskbar" is in the Start menu and works without the bar.</p></div>
+    <div><h3>A full-screen game starts</h3><p>The bar hides, and Tidebar stops listening to the keyboard until the game is over.</p></div>
+  </div>
+  <p class="private">There is no account and no telemetry. Tidebar goes online for one thing, the weather, and only after you turn it on. Then it sends the place you typed to open-meteo.com. It changes no system files and doesn't inject code into other programs.</p>
+</section>
+
+<section class="deep" id="download">
+  <div class="split">
+    <div>
+      <h2>Download</h2>
+      <p>Version <span data-version>0.3.0</span> for Windows 11, 64-bit. One file, <span data-size>2.1 MB</span>, with everything inside.</p>
+      <p><a class="button" href="https://github.com/Karim-Khiami/tidebar-downloads/releases/latest/download/tidebar.exe">Download tidebar.exe</a></p>
+      <ol>
+        <li>Open the file. It asks what you want.</li>
+        <li>Choose No to look at it beside your normal taskbar. Nothing changes on your PC.</li>
+        <li>Choose Yes to install it and put it in the taskbar's place.</li>
+      </ol>
+      <p>You remove it in the Windows settings, under Apps. A newer version is installed the same way, and your settings stay.</p>
+    </div>
+    <div class="facts">
+      <h3>Before you open it</h3>
+      <p>The file isn't signed, so Windows shows a warning about an unknown publisher. To check that you have the right file, compare its SHA-256 with this one:</p>
+      <pre><code data-sum>f2f0e8d46ce53ddce2ea7004c029d420eb2281a8f8f98c767522809f907b71b5</code></pre>
+      <pre><code>Get-FileHash .\tidebar.exe</code></pre>
+      <h3>What to expect</h3>
+      <p>This is an early version. It was built and tested on one PC with one screen, so other setups can show mistakes that nobody has seen yet.</p>
+      <p>The small icons next to the Windows clock aren't on the bar. Quick settings list those programs, and a click opens them, but the icons' own menus are missing.</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <span>Tidebar <span data-version>0.3.0</span></span>
+  <a href="https://github.com/Karim-Khiami/tidebar-downloads/releases">All versions</a>
+  <span>Windows is a trademark of Microsoft. Tidebar is not made by Microsoft.</span>
+</footer>
+
+<script>
+{
+  const styles = ["Tide", "Pebble", "Deck", "Harbor", "Shore", "Buoys", "Drift", "Skiff"];
+  // Name, glass and accent.
+  const themes = [["Dark", "#20262E", "#E3A57D"], ["Light", "#F6F7F9", "#A2502C"], ["Midnight", "#0B1530", "#74B8FF"], ["Aurora", "#1F1442", "#62E8B4"], ["Ember", "#35140C", "#FF9C50"], ["Blossom", "#F1E3FA", "#B32F62"], ["Sand", "#F2E0C5", "#8F4A12"]];
+  const bar = document.getElementById("bar");
+  const file = (style, theme) => `bars/${style}-${theme}.png`.toLowerCase();
+  let style = "Harbor", theme = "Aurora", wanted = "";
+
+  async function show() {
+    for (const b of document.querySelectorAll(".pick button")) {
+      b.setAttribute("aria-pressed", String(b.value === style || b.value === theme));
+    }
+    const next = new Image();
+    next.src = wanted = file(style, theme);
+    // The old bar stays until the new one can be drawn.
+    try { await next.decode(); } catch { return; }
+    if (next.src.endsWith(wanted) && wanted === file(style, theme)) {
+      bar.src = next.src;
+      bar.alt = `Tidebar in the style ${style} and the theme ${theme}`;
+      if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        bar.animate([{ transform: "translateY(18px)", opacity: 0.4 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "cubic-bezier(.2,.9,.3,1.2)" });
+      }
+    }
+  }
+
+  function add(row, name, choose, paint) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.value = name;
+    button.id = `pick-${name.toLowerCase()}`;
+    paint(button);
+    button.addEventListener("click", () => { choose(); show(); });
+    document.querySelector(row).append(button);
+  }
+  for (const name of styles) add(".styles", name, () => { style = name; }, (b) => { b.textContent = name; });
+  for (const [name, glass, accent] of themes) {
+    add(".themes", name, () => { theme = name; }, (b) => {
+      b.title = name;
+      b.setAttribute("aria-label", name);
+      b.style.setProperty("--glass", glass);
+      b.style.setProperty("--accent", accent);
+    });
+  }
+  show();
+}
+</script>
+</body>
+</html>
