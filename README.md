@@ -32,7 +32,7 @@ These are the places to look at first:
 
 On 29 December 2026, 2 of 69 scanners on VirusTotal flagged version 0.7.0. [This is the report](https://www.virustotal.com/gui/file/09f19ac8553148d08ba28b182b04e09a24e1436475594d376475f594cbcc51fb). Bkav Pro calls the file `W32.Malware.343B4CEA`, which is the word malware with a number and names no known virus. Microsoft calls it `Trojan:Win32/Wacatac.B!ml`, where `!ml` usually means that a machine-learning model made a guess. We think that both are false alarms.
 
-Microsoft gave 0.4.0, 0.4.1 and 0.5.0 the same name, and it found nothing in 0.6.0. On our own PC, Windows Defender deleted 0.4.0 two minutes after we installed it, and 0.5.0 after three hours. The name there was `Trojan:Script/Wacatac.B!ml`. The Windows taskbar came back both times. We reported both files to Microsoft, which is still checking them.
+Microsoft gave 0.4.0, 0.4.1 and 0.5.0 the same name, and it found nothing in 0.6.0. On our own PC, Windows Defender deleted 0.4.0 two minutes after we installed it, and 0.5.0 after three hours. The name there was `Trojan:Script/Wacatac.B!ml`. The Windows taskbar came back both times. We reported both files to Microsoft. Its analysts checked them and answered that they are "not malware", and that the detection was removed. We are asking them to check 0.7.0 too.
 
 The same can happen with this version. Cuttlebar does some things that malware does too. It listens for the Windows key and Alt+Tab, starts with Windows and downloads its own updates. The file is also new and has no signature yet, so Windows can't tell who made it. We are working on signing it.
 
