@@ -31,7 +31,7 @@
   <div class="title">
     <h1>A new taskbar for Windows 11</h1>
     <p>Tidebar replaces the taskbar, Start and Alt+Tab. It is one small file that needs no administrator rights. Quit it, and the normal taskbar is back.</p>
-    <p class="get"><a class="button" href="https://github.com/Karim-Khiami/tidebar-downloads/releases/latest/download/tidebar.exe">Download for Windows 11</a> <a class="button second" href="#looks">Try the looks here</a> <span>Free and open source, <span data-size>2.1 MB</span></span></p>
+    <p class="get"><a class="button" href="https://github.com/Karim-Khiami/tidebar-downloads/releases/latest/download/tidebar.exe">Download for Windows 11</a> <a class="button second" href="#looks">Try the looks here</a> <span>Free and open source, <span data-size>2.2 MB</span></span></p>
   </div>
   <div class="bar"><img src="bars/harbor-aurora.png" width="1920" height="120" alt="Tidebar in the style Harbor and the theme Aurora"></div>
 </header>
@@ -88,12 +88,13 @@
     <div>
       <h2>Is it safe?</h2>
       <p>You can check that yourself. All of the code is on GitHub under the MIT licence, so anyone can read it, change it and build the program from it.</p>
-      <p>The download was also sent to VirusTotal, which runs it past many virus scanners. On 27 December 2026, 0 of 70 flagged version 0.3.1. A clean scan is a good sign, but it can't prove that a file is harmless. The open code is there for that.</p>
-      <p class="get"><a class="button dark" href="https://github.com/Karim-Khiami/tidebar-downloads">Read the code on GitHub</a> <a href="https://www.virustotal.com/gui/file/f1f99854c658878b326c4f7880dde968fcdac7b3f461b7f7304e8bb003ac7577">Open the full scan report</a></p>
+      <p>The download was also sent to VirusTotal, which runs it past many virus scanners. On 28 December 2026, 2 of 70 flagged version 0.4.0: Microsoft as Trojan:Win32/Wacatac.B!ml and Bkav Pro as W32.Malware.29BB43AC.</p>
+      <p>These look like false alarms. The file has been reported to Microsoft, which is still checking it. Until that is done, Windows may block or delete the download on some PCs. If you prefer to wait, <a href="https://github.com/Karim-Khiami/tidebar-downloads/releases/tag/v0.3.1">version 0.3.1</a> had 0 of 70, but it doesn't update itself.</p>
+      <p class="get"><a class="button dark" href="https://github.com/Karim-Khiami/tidebar-downloads">Read the code on GitHub</a> <a href="https://www.virustotal.com/gui/file/04f55c32adc5156373c1da46bef052d20d9695b43cbcbdeec0acdf6d2ff8a8e1">Open the full scan report</a></p>
     </div>
-    <figure data-scan="f1f99854c658878b326c4f7880dde968fcdac7b3f461b7f7304e8bb003ac7577">
-      <a href="https://www.virustotal.com/gui/file/f1f99854c658878b326c4f7880dde968fcdac7b3f461b7f7304e8bb003ac7577"><picture><source media="(max-width: 700px)" srcset="scan-phone.jpg" width="808" height="962"><img src="scan.jpg" width="1280" height="800" loading="lazy" alt="The page of VirusTotal for tidebar.exe: 0 of 70, no security vendors flagged this file as malicious"></picture></a>
-      <figcaption>The result on virustotal.com for tidebar.exe 0.3.1</figcaption>
+    <figure data-scan="04f55c32adc5156373c1da46bef052d20d9695b43cbcbdeec0acdf6d2ff8a8e1">
+      <a href="https://www.virustotal.com/gui/file/04f55c32adc5156373c1da46bef052d20d9695b43cbcbdeec0acdf6d2ff8a8e1"><picture><source media="(max-width: 700px)" srcset="scan-phone.jpg" width="808" height="879"><img src="scan.jpg" width="1280" height="800" loading="lazy" alt="The page of VirusTotal for tidebar.exe: 2 of 70 security vendors flagged this file as malicious, Bkav Pro and Microsoft"></picture></a>
+      <figcaption>The result on virustotal.com for tidebar.exe 0.4.0</figcaption>
     </figure>
   </div>
   <h2 class="next">You always get the Windows taskbar back</h2>
@@ -104,7 +105,7 @@
     <div><h3>A full-screen game starts</h3><p>The bar hides, and Tidebar stops listening to the keyboard until the game is over.</p></div>
   </div>
   <div class="private">
-    <p>There is no account and no telemetry. Tidebar goes online for one thing, the weather, and only after you turn it on. Then it sends the place you typed to open-meteo.com. It changes no system files and doesn't inject code into other programs.</p>
+    <p>There is no account and no telemetry. Tidebar goes online for two things. It asks GitHub for a new version once a day and after a start, and you can turn that off. The weather is off until you turn it on, and then it sends the place you typed to open-meteo.com. It changes no system files and doesn't inject code into other programs.</p>
     <p>To react to the Windows key and Alt+Tab, it has to see which keys are pressed. It doesn't save them, and you can turn each key off in the settings. This is <a href="https://github.com/Karim-Khiami/tidebar-downloads/blob/main/crates/platform/src/hook.rs">the code that does it</a>.</p>
   </div>
 </section>
@@ -113,19 +114,21 @@
   <div class="split">
     <div>
       <h2>Download</h2>
-      <p>Version <span data-version>0.3.1</span> for Windows 11, 64-bit. One file, <span data-size>2.1 MB</span>, with everything inside.</p>
+      <p>Version <span data-version>0.4.0</span> for Windows 11, 64-bit. One file, <span data-size>2.2 MB</span>, with everything inside.</p>
       <p><a class="button" href="https://github.com/Karim-Khiami/tidebar-downloads/releases/latest/download/tidebar.exe">Download tidebar.exe</a></p>
       <ol>
         <li>Open the file. It asks what you want.</li>
         <li>Choose No to look at it beside your normal taskbar. Nothing changes on your PC.</li>
         <li>Choose Yes to install it and put it in the taskbar's place.</li>
       </ol>
-      <p>You remove it in the Windows settings, under Apps. A newer version is installed the same way, and your settings stay.</p>
+      <p>You remove it in the Windows settings, under Apps.</p>
+      <p>From version 0.4.0 on, Tidebar updates itself while you are away from the PC. It takes only files that carry the signature of this project. If you have an older version, open the new file once and choose Yes. Your settings stay.</p>
     </div>
     <div class="facts">
       <h3>Before you open it</h3>
+      <p>Two virus scanners flag this version, and one of them is Microsoft's. <a href="#safe">Read about that first</a>.</p>
       <p>The file isn't signed, so Windows shows a warning about an unknown publisher. To check that you have the right file, compare its SHA-256 with this one:</p>
-      <pre><code data-sum>f1f99854c658878b326c4f7880dde968fcdac7b3f461b7f7304e8bb003ac7577</code></pre>
+      <pre><code data-sum>04f55c32adc5156373c1da46bef052d20d9695b43cbcbdeec0acdf6d2ff8a8e1</code></pre>
       <pre><code>Get-FileHash .\tidebar.exe</code></pre>
       <h3>What to expect</h3>
       <p>This is an early version. It was built and tested on one PC with one screen, so other setups can show mistakes that nobody has seen yet.</p>
@@ -136,7 +139,7 @@
 </main>
 
 <footer>
-  <span>Tidebar <span data-version>0.3.1</span></span>
+  <span>Tidebar <span data-version>0.4.0</span></span>
   <a href="https://github.com/Karim-Khiami/tidebar-downloads">Source code (MIT licence)</a>
   <a href="https://github.com/Karim-Khiami/tidebar-downloads/releases">All versions</a>
   <span>Windows is a trademark of Microsoft. Tidebar is not made by Microsoft.</span>

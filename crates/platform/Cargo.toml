@@ -49,6 +49,7 @@ features = [
     "Win32_Networking_WinHttp",
     "Win32_Networking_WinSock",
     "Win32_Security",
+    "Win32_Security_Cryptography",
     "Win32_Storage_EnhancedStorage",
     "Win32_Storage_FileSystem",
     "Win32_Storage_Packaging_Appx",
@@ -72,6 +73,7 @@ features = [
     "Win32_System_Rpc",
     "Win32_System_Search",
     "Win32_System_Shutdown",
+    "Win32_System_StationsAndDesktops",
     "Win32_System_SystemInformation",
     "Win32_System_SystemServices",
     "Win32_System_Threading",
@@ -89,11 +91,6 @@ features = [
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ]
-
-[dev-dependencies.windows]
-workspace = true
-# For the clipboard test, which runs on a desktop of its own.
-features = ["Win32_System_StationsAndDesktops"]
 
 [lints]
 workspace = true

@@ -33,6 +33,7 @@ use crate::switch::TRIAL_SECONDS;
 use crate::taskbar::RehideLimiter;
 use crate::tiles::Switcher;
 use crate::titles::{self, Titles};
+use crate::update::{Found, Source, Step, Updates};
 use crate::weather;
 
 mod hover;
@@ -188,6 +189,8 @@ pub enum Event {
     /// Explorer showed a taskbar window.
     TaskbarShown,
     GuardDied,
+    /// The answer to `Command::LookForUpdate`, or to `Command::Update`.
+    Update(Found),
 }
 
 /// Work for the threads that may wait for other programs.
@@ -281,6 +284,8 @@ pub enum Command {
     HookReady,
     /// A good moment to install the hook again, if it is old.
     RenewHook,
+    /// The hook can't hear the keys of the window in front, or can again.
+    Above(bool),
     /// The screen stays on, or may turn off again.
     KeepAwake(bool),
     /// Put this text on the clipboard.
@@ -297,6 +302,10 @@ pub enum Command {
     OpenLicences,
     /// A game started or ended.
     Playing(bool),
+    /// Ask whether there is a new version, and fetch it.
+    LookForUpdate,
+    /// Install it if nobody has used the PC for so many minutes.
+    Update(u32),
     HideTaskbarAgain,
     RestartGuard,
     /// Stop the guard's countdown and start this app at every login.
@@ -324,6 +333,8 @@ pub struct Setup {
     /// What is known before the first picture.
     pub battery: Fact,
     pub screens: Vec<Screen>,
+    /// Where new versions come from.
+    pub updates: Source,
     pub measure: Rc<dyn Measure>,
 }
 
@@ -402,6 +413,7 @@ pub struct State {
     away: bool,
     /// Minutes since the weather was asked for.
     weather_age: u32,
+    updates: Updates,
     /// Small pictures of programs, for the panels.
     pictures: Pictures,
     panel: Option<Panel>,
@@ -426,6 +438,13 @@ pub struct State {
     starting: Vec<Starting>,
     images: u64,
     measure: Rc<dyn Measure>,
+}
+
+fn carry_out(step: Step) -> Command {
+    match step {
+        Step::Look => Command::LookForUpdate,
+        Step::Install(rest) => Command::Update(rest),
+    }
 }
 
 impl State {
@@ -462,6 +481,7 @@ impl State {
             places: Vec::new(),
             away: false,
             weather_age: 0,
+            updates: Updates::new(setup.updates),
             pictures: Pictures::new(),
             panel: None,
             switcher: Switcher::default(),
@@ -487,9 +507,17 @@ impl State {
         let mut commands = state.load_icons(false);
         commands.push(Command::Ask(Request::Apps));
         commands.extend(services);
+        if setup.updates == Source::Folder {
+            commands.push(Command::LookForUpdate);
+        }
         commands.extend(state.keep_up());
         commands.push(Command::Redraw);
         (state, commands)
+    }
+
+    /// Has the window in front more rights than Tidebar?
+    pub fn is_front_above(&self) -> bool {
+        self.front.above
     }
 
     pub fn animations(&self) -> bool {
@@ -560,6 +588,31 @@ impl State {
         self.weather_age = 0;
         let wish = self.settings.weather_wish();
         wish.map(|w| Command::System(SystemRequest::Weather(w))).into_iter().collect()
+    }
+
+    /// Once a minute. A game has the PC for itself.
+    fn look_after_updates(&mut self) -> Option<Command> {
+        if !self.settings.updates || self.game.is_some() {
+            return None;
+        }
+        let rest = self.rest_before_update();
+        self.updates.minute(rest).map(carry_out)
+    }
+
+    /// An update closes the bar for two seconds, and what is only in memory is
+    /// gone after it. Returns how many minutes the user has to be away for
+    /// that, or `None` while it would disturb in any case.
+    fn rest_before_update(&self) -> Option<u32> {
+        const SHORT: u32 = 5;
+        const LONG: u32 = 60;
+        let busy = self.prompt.is_some()
+            || self.panel.is_some()
+            || self.menu.is_some()
+            || self.pill.has_timer()
+            || self.quick.is_awake()
+            || (0..self.screens.len()).any(|screen| self.is_covered(screen));
+        let copied = self.clips.get(0).is_some();
+        (!busy).then_some(if copied { LONG } else { SHORT })
     }
 
     /// Everything that depends on the settings changes at once.
@@ -901,6 +954,7 @@ impl State {
                 if self.weather_age >= weather::PAUSE {
                     commands.extend(self.ask_for_weather());
                 }
+                commands.extend(self.look_after_updates());
                 commands
             }
             Event::DisplayChanged => vec![Command::ReadScreens],
@@ -930,6 +984,7 @@ impl State {
             Event::Front(front) if front == self.front => vec![],
             Event::Front(front) => {
                 let moved_on = front.window != self.front.window;
+                let changed = front.above != self.front.above;
                 self.front = front;
                 let mut commands = if moved_on { self.close_menu() } else { vec![] };
                 commands.extend(self.look_for_games());
@@ -937,6 +992,9 @@ impl State {
                 if moved_on {
                     commands.push(Command::LayDesk(front.desktop.then_some(front.window)));
                     commands.push(Command::RenewHook);
+                }
+                if changed {
+                    commands.push(Command::Above(front.above));
                 }
                 commands
             }
@@ -1016,6 +1074,10 @@ impl State {
             }
             Event::QuitRequested => self.save_note().into_iter().chain([Command::Exit]).collect(),
             Event::GuardDied => vec![Command::RestartGuard],
+            Event::Update(found) => {
+                let step = self.updates.learn(found).filter(|_| self.settings.updates);
+                step.map(carry_out).into_iter().collect()
+            }
             Event::TaskbarCreated | Event::TaskbarShown if self.mode == Mode::Full => {
                 match (self.limiter.allow(self.now), event) {
                     (false, _) => vec![Command::GiveUp],
@@ -1600,6 +1662,7 @@ mod tests {
             },
             battery: Fact::Battery(None),
             screens: vec![SCREEN, SECOND],
+            updates: Source::Web,
             measure: Rc::new(Estimate),
         })
     }
@@ -1897,6 +1960,19 @@ mod tests {
         assert!(saved(&click_at(&mut state, place, MouseButton::Left)));
         assert_eq!(state.pins.len(), 2);
         assert_eq!(state.open_kind(), Some(Kind::Start));
+    }
+
+    #[test]
+    fn the_hook_learns_when_it_cannot_hear_the_window_in_front() {
+        let mut state = with_start();
+        let mut told = |window, above| {
+            let commands = state.handle(Event::Front(Front { window, above, ..state.front }), 0);
+            commands.contains(&Command::Above(above))
+        };
+        assert!(told(5, true));
+        assert!(!told(6, true), "nothing new");
+        assert!(told(7, false));
+        assert!(!state.is_front_above());
     }
 
     #[test]
@@ -2435,6 +2511,41 @@ mod tests {
         let commands = state.handle(Event::Settings(Box::new(off)), 0);
         assert!(commands.contains(&Command::WatchClips(false)));
         assert_eq!(state.clips.get(0), None);
+    }
+
+    #[test]
+    fn it_updates_itself_while_nothing_is_going_on() {
+        let (mut state, first) = start(Mode::Full, false);
+        assert!(!first.contains(&Command::LookForUpdate));
+        let mut minute = 0;
+        let mut pass = |state: &mut State, minutes: usize| -> Vec<Command> {
+            let step = |_| {
+                minute += 1;
+                let time = minute.to_string();
+                state.handle(Event::Clock(ClockText { time, ..Default::default() }), 0)
+            };
+            let all = (0..minutes).flat_map(step);
+            all.filter(|c| matches!(c, Command::LookForUpdate | Command::Update(_))).collect()
+        };
+        assert_eq!(pass(&mut state, 60), [Command::LookForUpdate]);
+        state.handle(Event::Update(Found::Ready), 0);
+        assert_eq!(pass(&mut state, 1), [Command::Update(5)]);
+        // Never under an open panel, or while a timer runs.
+        state.handle(Event::StartKey, 0);
+        assert_eq!(pass(&mut state, 5), []);
+        state.handle(Event::StartKey, 0);
+        state.pill.start_timer(60, 0);
+        assert_eq!(pass(&mut state, 5), []);
+        state.pill.act(&Hit::StopTimer, 0);
+        // What was copied would be gone, so then it waits longer.
+        let on = Settings { clipboard: true, ..state.settings.clone() };
+        state.handle(Event::Settings(Box::new(on.clone())), 0);
+        state.handle(Event::Clip("one".into()), 0);
+        assert_eq!(pass(&mut state, 1), [Command::Update(60)]);
+        // The switch stops everything.
+        let off = Settings { updates: false, ..on };
+        state.handle(Event::Settings(Box::new(off)), 0);
+        assert_eq!(pass(&mut state, 3000), []);
     }
 
     #[test]

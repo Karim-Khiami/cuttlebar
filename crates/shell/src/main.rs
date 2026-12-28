@@ -14,6 +14,7 @@ mod restore;
 mod sea;
 mod steps;
 mod switching;
+mod update;
 mod welcome;
 
 use bar_core::cli::{self, Command, Mode};
@@ -80,5 +81,6 @@ fn run(command: Command, paths: &Paths, has_console: bool) -> Outcome {
         }
         Command::LaunchGuard(args) => guard::launch(paths, &args),
         Command::Guard(args) => guard::run(paths, &args),
+        Command::Update(args, fault) => update::run(paths, &args, fault),
     }
 }

@@ -133,6 +133,10 @@ impl Pill {
         self.timer = Timer::Runs(now + u64::from(seconds) * 1000);
     }
 
+    pub fn has_timer(&self) -> bool {
+        self.timer != Timer::Off
+    }
+
     /// Ends "Time's up". True if there was something to end.
     pub fn quiet(&mut self) -> bool {
         let done = self.timer == Timer::Done;

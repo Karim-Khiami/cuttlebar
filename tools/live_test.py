@@ -1,8 +1,9 @@
-"""Tests --try and the guard with real processes, in about three minutes.
+"""Tests --try and the guard with real processes, in under a minute.
 
 Only uses --try, so the taskbar is never touched. The parts live_bar.py and
 live_desk.py need the keyboard focus, so they run one after the other. Next to
-the second one, live_ends.py ends bars in every possible way.
+the second one, live_ends.py ends bars in every possible way, and live_update.py
+lets a copy of the program replace itself.
 
 Usage: python -X utf8 tools/live_test.py [path to tidebar.exe]
 """
@@ -28,5 +29,5 @@ def show(started):
 
 
 good = [show(begin("bar"))]
-good += [show(part) for part in [begin("desk"), begin("ends")]]
+good += [show(part) for part in [begin("desk"), begin("ends"), begin("update")]]
 sys.exit(not all(good))

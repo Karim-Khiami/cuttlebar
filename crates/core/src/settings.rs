@@ -276,6 +276,8 @@ settings! {
         "Place for the weather", "Tidebar never looks for your location by itself.";
     degrees: Degrees = Degrees::Celsius, Extras, DEGREES,
         "Degrees", "The unit of the weather.";
+    updates: bool = true, Extras, Kind::Switch,
+        "Updates itself", "Asks GitHub for a new version once a day and after a start. Installs it while nobody uses the PC.";
     title_buttons: bool = false, Windows, Kind::Switch,
         "Own window buttons", "Draws round buttons over the ones of the window in front. Nothing in the other program is changed.";
     title_skip: Vec<String> = Vec::new(), Windows, Kind::List,

@@ -341,6 +341,15 @@ pub fn start_installed(paths: &Paths) -> Result<(), String> {
     Ok(())
 }
 
+/// For updates: starts the bar, and it has to stay for a while.
+pub fn start_and_stay(paths: &Paths, args: &[&str], stay: Duration) -> Result<(), String> {
+    Real { paths, main_of_guard: None }.start_and_wait(args, Duration::from_secs(30))?;
+    match wait_until(stay, || !SingleInstance::exists()) {
+        true => Err("its bar ended right after the start".into()),
+        false => Ok(()),
+    }
+}
+
 /// After the program has moved, everything that points to it is written again.
 pub fn follow(paths: &Paths) -> Result<(), String> {
     let mut real = Real { paths, main_of_guard: None };

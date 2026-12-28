@@ -45,14 +45,17 @@ impl Question {
             Self::Install => format!(
                 "Do you want to put {APP_NAME} {VERSION} on this PC?\n\n\
                  Yes: it is installed for you only and takes the place of the Windows taskbar. \
-                 It also starts when you sign in.\n\n\
+                 It also starts when you sign in. It asks GitHub for new versions and updates \
+                 itself, and the settings have a switch for that.\n\n\
                  No: it only shows itself beside your normal taskbar, so you can have a look.\n\n\
                  {BACK}"
             ),
             Self::Update => format!(
                 "{APP_NAME} is already on this PC. Do you want to replace it with this file, \
                  version {VERSION}?\n\n\
-                 The bar is gone for about two seconds. Your settings and pins stay."
+                 The bar is gone for about two seconds. Your settings and pins stay. From now on \
+                 it asks GitHub for new versions and updates itself. The settings have a switch \
+                 for that."
             ),
             Self::Start => format!(
                 "Do you want to start {APP_NAME}? It takes the place of the Windows taskbar.\n\n\
@@ -136,6 +139,10 @@ mod tests {
         for question in [Question::Install, Question::Start] {
             assert!(question.text().contains("takes the place of the Windows taskbar"));
             assert!(question.text().contains("go back at any time"));
+        }
+        // Nothing goes online before somebody has read about it and said yes.
+        for question in [Question::Install, Question::Update] {
+            assert!(question.text().contains("asks GitHub"));
         }
     }
 }

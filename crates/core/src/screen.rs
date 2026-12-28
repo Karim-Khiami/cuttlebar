@@ -20,6 +20,8 @@ pub struct Front {
     pub can: Can,
     /// The user is moving it or changing its size.
     pub moving: bool,
+    /// It has more rights than Tidebar, so Windows hides its keys from the hook.
+    pub above: bool,
 }
 
 impl Front {

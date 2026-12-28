@@ -199,6 +199,11 @@ pub fn tidy(found: Vec<Network>) -> Vec<Network> {
 }
 
 impl Quick {
+    /// The user keeps the screen on.
+    pub fn is_awake(&self) -> bool {
+        self.awake
+    }
+
     pub fn learn(&mut self, fact: Fact) {
         match fact {
             Fact::Battery(battery) => self.battery = battery,

@@ -9,7 +9,7 @@ use std::sync::mpsc::channel;
 use std::thread::JoinHandle;
 use std::time::Instant;
 
-use bar_core::keyboard::{Keyboard, Taken, Verdict, code};
+use bar_core::keyboard::{self, Keyboard, Taken, Verdict, code};
 use bar_core::state::Event;
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -20,11 +20,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_SHIFT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId, HC_ACTION, HHOOK,
-    KBDLLHOOKSTRUCT, LLKHF_UP, MSG, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx,
-    WH_KEYBOARD_LL, WM_APP, WM_QUIT,
+    CallNextHookEx, DispatchMessageW, GetForegroundWindow, GetMessageW, GetWindowThreadProcessId,
+    HC_ACTION, HHOOK, KBDLLHOOKSTRUCT, LLKHF_UP, MSG, PostThreadMessageW, SetWindowsHookExW,
+    UnhookWindowsHookEx, WH_KEYBOARD_LL, WM_APP, WM_HOTKEY, WM_QUIT,
 };
 
+use crate::loan::Loan;
 use crate::window::Notifier;
 use crate::{Result, log};
 
@@ -32,6 +33,7 @@ const MASK: u32 = WM_APP + 1;
 const READY: u32 = WM_APP + 2;
 const CLOSED: u32 = WM_APP + 3;
 const RENEW: u32 = WM_APP + 4;
+const ABOVE: u32 = WM_APP + 5;
 
 /// Marks our own key presses, so that the hook lets them pass.
 const OURS: usize = 0x5469_6465;
@@ -41,10 +43,14 @@ struct Inside {
     notifier: Notifier,
     started: Instant,
     thread: u32,
+    /// When the hook heard Win go down, on Windows' clock.
+    win_heard: Option<u32>,
 }
 
 thread_local! {
     static INSIDE: RefCell<Option<Inside>> = const { RefCell::new(None) };
+    /// Apart from the rest, because moving the focus can call the hook again.
+    static LOAN: RefCell<Option<Loan>> = const { RefCell::new(None) };
 }
 
 /// The hook exists as long as this value.
@@ -64,8 +70,15 @@ impl Hook {
             // SAFETY: only asks for a number.
             let thread = unsafe { GetCurrentThreadId() };
             let keyboard = Keyboard::new(taken);
-            let inside = Inside { keyboard, notifier, started: Instant::now(), thread };
+            let inside =
+                Inside { keyboard, notifier, started: Instant::now(), thread, win_heard: None };
             INSIDE.set(Some(inside));
+            if taken.win {
+                match Loan::create() {
+                    Ok(loan) => LOAN.set(Some(loan)),
+                    Err(why) => log::write(&why),
+                }
+            }
             match install() {
                 Ok(hook) => {
                     let _ = sender.send(Ok(thread));
@@ -75,14 +88,25 @@ impl Hook {
                     let _ = sender.send(Err(why));
                 }
             }
+            LOAN.set(None);
         });
         let thread = answer.recv().map_err(|_| "the keyboard thread ended")??;
         Ok(Some(Self { thread, handle: Some(handle) }))
     }
 
     fn tell(&self, message: u32) {
+        self.tell_with(message, 0);
+    }
+
+    fn tell_with(&self, message: u32, number: usize) {
         // SAFETY: plain numbers. If the thread is gone, nothing happens.
-        let _ = unsafe { PostThreadMessageW(self.thread, message, WPARAM(0), LPARAM(0)) };
+        let _ = unsafe { PostThreadMessageW(self.thread, message, WPARAM(number), LPARAM(0)) };
+    }
+
+    /// Does the window in front belong to a program with administrator rights?
+    /// The hook is deaf then, and a hotkey tells about Win.
+    pub fn above(&self, above: bool) {
+        self.tell_with(ABOVE, above.into());
     }
 
     /// Start has the focus, so letters don't have to be caught any more.
@@ -135,7 +159,12 @@ fn run(mut hook: HHOOK) {
                     }
                     Err(why) => log::write(&why),
                 },
-                _ => {}
+                ABOVE => with_loan(|loan| loan.listen(message.wParam.0 != 0)),
+                // The upper half of the number is the key.
+                WM_HOTKEY => hotkey((message.lParam.0 as usize >> 16) as u32, message.time),
+                _ => {
+                    DispatchMessageW(&message);
+                }
             }
         }
         let _ = UnhookWindowsHookEx(hook);
@@ -148,6 +177,40 @@ fn with_inside(action: impl FnOnce(&mut Inside)) {
             action(inside);
         }
     });
+}
+
+fn with_loan(action: impl FnOnce(&Loan)) {
+    LOAN.with_borrow(|loan| {
+        if let Some(loan) = loan {
+            action(loan);
+        }
+    });
+}
+
+/// Win went down as a hotkey. If the hook heard it too, there is nothing to do.
+///
+/// The list of pressed keys can't answer that: if an earlier press of Win went
+/// up unheard, it is still in there.
+fn hotkey(win: u32, time: u32) {
+    /// Windows asks the hook first and sends the hotkey right after.
+    const SAME_PRESS: u32 = 100;
+    let mut heard = None;
+    with_inside(|inside| heard = inside.win_heard);
+    if heard.is_some_and(|heard| time.wrapping_sub(heard) < SAME_PRESS) {
+        return;
+    }
+    with_loan(|loan| {
+        if loan.take(win) {
+            with_inside(|inside| inside.keyboard.borrowed(win));
+            // Without this, Windows would open its own Start on release.
+            tap(VIRTUAL_KEY(code::NOTHING as u16));
+        }
+    });
+}
+
+fn is_down(key: u32) -> bool {
+    // SAFETY: only reads the state of a key.
+    unsafe { GetAsyncKeyState(key as i32) < 0 }
 }
 
 /// Presses and releases a key that no program uses.
@@ -178,23 +241,24 @@ unsafe extern "system" fn procedure(hook_code: i32, wparam: WPARAM, lparam: LPAR
 
 fn swallow(key: &KBDLLHOOKSTRUCT) -> bool {
     let mut swallowed = false;
+    let mut focus = keyboard::Loan::Keep;
     with_inside(|inside| {
         let now = inside.started.elapsed().as_millis() as u64;
         let was_switching = inside.keyboard.is_switching();
         let verdict = if key.flags.contains(LLKHF_UP) {
-            // SAFETY: only reads the state of the mouse buttons.
-            let clicking = unsafe {
-                GetAsyncKeyState(VK_LBUTTON.0.into()) < 0
-                    || GetAsyncKeyState(VK_RBUTTON.0.into()) < 0
-            };
-            if clicking {
+            if is_down(VK_LBUTTON.0.into()) || is_down(VK_RBUTTON.0.into()) {
                 inside.keyboard.mouse();
             }
             inside.keyboard.release(key.vkCode, now)
         } else {
+            if matches!(key.vkCode, code::LEFT_WIN | code::RIGHT_WIN) {
+                inside.win_heard = Some(key.time);
+            }
+            inside.keyboard.forget_released(is_down);
             inside.keyboard.press(key.vkCode, now)
         };
-        let Verdict { swallow, mask, letters, event } = verdict;
+        let Verdict { swallow, mask, letters, event, loan } = verdict;
+        focus = loan;
         if mask {
             // Later, from the message loop: nothing may slow down this call.
             // SAFETY: a message to this thread itself, with plain numbers.
@@ -210,6 +274,12 @@ fn swallow(key: &KBDLLHOOKSTRUCT) -> bool {
         }
         swallowed = swallow;
     });
+    match focus {
+        keyboard::Loan::Keep => {}
+        // Now, because Windows gives the key to the program in front.
+        keyboard::Loan::Return => with_loan(Loan::give_back),
+        keyboard::Loan::PassOn => with_loan(Loan::pass_on),
+    }
     swallowed
 }
 

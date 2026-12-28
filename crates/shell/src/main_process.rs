@@ -34,7 +34,7 @@ use bar_ui::Fonts;
 use crate::live::Live;
 use crate::paths::Paths;
 use crate::steps::Steps;
-use crate::{Outcome, restore, switching};
+use crate::{Outcome, restore, switching, update};
 
 /// Windows can drop a hook without a word, so an old one gets replaced.
 const HOOK_AGE: Duration = Duration::from_secs(60);
@@ -113,6 +113,7 @@ fn run_alone(paths: &Paths, mode: Mode, options: &RunOptions) -> Outcome {
         clock: look::clock(),
         battery: system::battery(),
         screens,
+        updates: update::source(paths, mode, options.feed.as_deref()),
         measure: fonts,
     });
 
@@ -144,7 +145,7 @@ fn run_alone(paths: &Paths, mode: Mode, options: &RunOptions) -> Outcome {
     look::read(window.notifier());
     let started = Instant::now();
     let mut keys = Keys::create()?;
-    let mut hook = start_hook(mode, taken, &window.notifier());
+    let mut hook = start_hook(mode, taken, &state, &window.notifier());
     let mut renewed = Instant::now();
     let mut guard_restarts = 0;
     let mut gave_up = None;
@@ -207,6 +208,11 @@ fn run_alone(paths: &Paths, mode: Mode, options: &RunOptions) -> Outcome {
                 log::write(&format!("asked for: {}", session.name()));
                 report(session::carry_out(session, window.handle()));
             }
+            Command::Above(above) => {
+                if let Some(hook) = &hook {
+                    hook.above(above);
+                }
+            }
             Command::RenewHook => {
                 if let Some(hook) = hook.as_ref().filter(|_| renewed.elapsed() > HOOK_AGE) {
                     hook.renew();
@@ -234,7 +240,7 @@ fn run_alone(paths: &Paths, mode: Mode, options: &RunOptions) -> Outcome {
                 // Rule 8: during a game there is no hook at all.
                 hook = None;
                 if !on {
-                    hook = start_hook(mode, taken, &window.notifier());
+                    hook = start_hook(mode, taken, state, &window.notifier());
                 }
             }
             Command::TakeKeys(keys) => {
@@ -242,7 +248,7 @@ fn run_alone(paths: &Paths, mode: Mode, options: &RunOptions) -> Outcome {
                 // The old one goes first, so there are never two.
                 hook = None;
                 if !playing {
-                    hook = start_hook(mode, taken, &window.notifier());
+                    hook = start_hook(mode, taken, state, &window.notifier());
                 }
             }
             Command::ReadSettings => {
@@ -259,6 +265,15 @@ fn run_alone(paths: &Paths, mode: Mode, options: &RunOptions) -> Outcome {
                 Ok(new) => listener = Some(new),
                 Err(why) => log::write(&why),
             },
+            Command::LookForUpdate => {
+                update::look(paths, options.feed.clone(), window.notifier());
+            }
+            Command::Update(rest) => {
+                let feed = options.feed.as_deref();
+                if let Some(found) = update::begin(paths, mode, rest, feed, options.fault) {
+                    next.push_back(Event::Update(found));
+                }
+            }
             Command::HideTaskbarAgain => {
                 log::write("Explorer has a new taskbar, hiding it");
                 // It is a new process, which the old watch doesn't see. The new watch
@@ -403,14 +418,16 @@ fn reserve_space(mode: Mode, room: [(Side, f32); 2], notifier: &Notifier) -> Opt
 }
 
 /// `--try` never hooks the keyboard.
-fn start_hook(mode: Mode, taken: Taken, notifier: &Notifier) -> Option<Hook> {
+fn start_hook(mode: Mode, taken: Taken, state: &State, notifier: &Notifier) -> Option<Hook> {
     if mode == Mode::Try {
         return None;
     }
-    Hook::start(taken, notifier.clone()).unwrap_or_else(|why| {
+    let hook = Hook::start(taken, notifier.clone()).unwrap_or_else(|why| {
         log::write(&why);
         None
-    })
+    })?;
+    hook.above(state.is_front_above());
+    Some(hook)
 }
 
 fn start_watch(mode: Mode) -> Option<taskbar::Watch> {
@@ -446,5 +463,7 @@ fn cause(fault: Fault) {
         Fault::Freeze => loop {
             thread::sleep(Duration::from_secs(60));
         },
+        // Handed on to the next version instead.
+        Fault::Update => {}
     }
 }

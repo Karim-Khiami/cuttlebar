@@ -21,10 +21,11 @@ To get the Windows taskbar back, right-click the clock on the bar and choose Qui
 These are the places to look at first:
 
 - The keyboard: [`crates/platform/src/hook.rs`](crates/platform/src/hook.rs) sees which keys are pressed, because Tidebar reacts to the Windows key and Alt+Tab. [`crates/core/src/keyboard.rs`](crates/core/src/keyboard.rs) decides what happens with them. It keeps no record of them, and the hook is removed while a full-screen game runs.
-- The network: [`crates/platform/src/weather.rs`](crates/platform/src/weather.rs) is the only part that goes online. It asks open-meteo.com for the weather, after you turn that on.
+- The network: every request goes through [`crates/platform/src/net.rs`](crates/platform/src/net.rs). Two parts use it. One asks open-meteo.com for the weather, after you turn that on. The other one looks for updates.
+- The updates: [`crates/shell/src/update.rs`](crates/shell/src/update.rs) asks this project's page for a new version once a day and after each start. It installs only files that were signed with the project's key, and it puts the old version back if the new one doesn't start. The switch is on the page Extras of the settings.
 - The taskbar: [`crates/shell/src/guard.rs`](crates/shell/src/guard.rs) is the second process that brings the Windows taskbar back if the main one crashes or is ended.
 
-On 27 December 2026, 0 of 70 scanners on VirusTotal flagged version 0.3.1. [This is the report](https://www.virustotal.com/gui/file/f1f99854c658878b326c4f7880dde968fcdac7b3f461b7f7304e8bb003ac7577).
+On 28 December 2026, 2 of 70 scanners on VirusTotal flagged version 0.4.0: Microsoft as `Trojan:Win32/Wacatac.B!ml` and Bkav Pro as `W32.Malware.29BB43AC`. [This is the report](https://www.virustotal.com/gui/file/04f55c32adc5156373c1da46bef052d20d9695b43cbcbdeec0acdf6d2ff8a8e1). These look like false alarms. The file has been reported to Microsoft, which is still checking it. Until that is done, Windows may block or delete the download on some PCs. [Version 0.3.1](https://github.com/Karim-Khiami/tidebar-downloads/releases/tag/v0.3.1) had 0 of 70, but it doesn't update itself.
 
 ## Build it
 

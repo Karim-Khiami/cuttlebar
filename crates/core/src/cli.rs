@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use crate::guard::ProcessIdentity;
 use crate::style::StyleName;
 use crate::theme::Theme;
+use crate::update::Version;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -101,6 +102,8 @@ pub enum Fault {
     Panic,
     Crash,
     Freeze,
+    /// The next version crashes right after an update.
+    Update,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -113,6 +116,8 @@ pub struct RunOptions {
     /// For tests that click: the bar knows no window but the ones with this
     /// title, so a wrong click can't reach the user's own windows.
     pub only: Option<String>,
+    /// For the test of updates: they come from this folder.
+    pub feed: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,6 +125,15 @@ pub struct GuardArgs {
     pub main: ProcessIdentity,
     pub mode: Mode,
     pub trial: bool,
+}
+
+/// What the running bar tells the program that takes its place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UpdateArgs {
+    /// The file to replace.
+    pub target: PathBuf,
+    pub mode: Mode,
+    pub version: Version,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -167,6 +181,8 @@ pub enum Command {
     /// Short-lived: starts the guard and exits, so the guard has no living parent.
     LaunchGuard(GuardArgs),
     Guard(GuardArgs),
+    /// A new version puts itself in the place of the old one.
+    Update(UpdateArgs, Option<Fault>),
     Help,
 }
 
@@ -218,7 +234,8 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Invocation, Stri
     let mut data_dir = None;
     let mut run = RunOptions::default();
     let (mut dry_run, mut after_login) = (false, false);
-    let (mut main, mut mode) = (None, None);
+    let (mut main, mut mode, mut version) = (None, None, None);
+    let mut target = None;
     let mut words: Vec<String> = Vec::new();
     let mut render = None;
     let (mut style, mut theme, mut plain, mut clear) = (None, None, false, false);
@@ -234,14 +251,24 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Invocation, Stri
             "--clear" => clear = true,
             "--after-login" => after_login = true,
             "--fault" => {
-                run.fault = Some(match value("panic, crash or freeze")?.as_str() {
+                run.fault = Some(match value("panic, crash, freeze or update")?.as_str() {
                     "panic" => Fault::Panic,
                     "crash" => Fault::Crash,
                     "freeze" => Fault::Freeze,
+                    "update" => Fault::Update,
                     other => return Err(format!("unknown fault: {other}")),
                 })
             }
             "--only" => run.only = Some(value("a window title")?),
+            "--feed" => run.feed = Some(PathBuf::from(value("a folder")?)),
+            "--update" => {
+                target = Some(PathBuf::from(value("a program")?));
+                words.push(arg);
+            }
+            "--version" => {
+                let text = value("a version")?;
+                version = Some(Version::parse(&text).ok_or(format!("no version: {text}"))?);
+            }
             "--main" => main = Some(value("a process identity")?.parse::<ProcessIdentity>()?),
             "--mode" => {
                 mode = Some(match value("try or full")?.as_str() {
@@ -283,6 +310,9 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Invocation, Stri
     if run.only.is_some() && word != Some("--try") {
         return Err("--only only works with --try".into());
     }
+    if run.feed.is_some() && (word != Some("--try") || data_dir.is_none()) {
+        return Err("--feed only works with --try and --data-dir".into());
+    }
     let look = style.is_some() || theme.is_some() || plain || clear;
     if look && word != Some("--render") {
         return Err("--style, --theme, --plain and --clear only work with --render".into());
@@ -311,6 +341,14 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Invocation, Stri
             Command::Render { view, file, style, theme, plain, clear }
         }
         Some("--guard") => Command::Guard(guard(run.trial)?),
+        Some("--update") => {
+            let args = UpdateArgs {
+                target: target.ok_or("--update needs a program")?,
+                mode: mode.ok_or("--mode is missing")?,
+                version: version.ok_or("--version is missing")?,
+            };
+            Command::Update(args, run.fault)
+        }
         Some("--launch-guard") => Command::LaunchGuard(guard(run.trial)?),
         Some(_) => Command::Help,
     };
@@ -321,7 +359,7 @@ impl Command {
     /// Nobody watches these start, so problems only go into the log.
     pub fn is_silent(&self) -> bool {
         match self {
-            Self::LaunchGuard(_) => true,
+            Self::LaunchGuard(_) | Self::Update(..) => true,
             Self::Run(_, options) => options.trial,
             _ => false,
         }
@@ -341,6 +379,20 @@ impl GuardArgs {
             args.push("--trial".into());
         }
         args
+    }
+}
+
+impl UpdateArgs {
+    /// The arguments that make `parse` return the same values again.
+    pub fn to_args(&self) -> Vec<String> {
+        let mode = match self.mode {
+            Mode::Try => "try",
+            Mode::Full => "full",
+        };
+        let target = self.target.to_string_lossy().into_owned();
+        let version = self.version.to_string();
+        ["--update".into(), target, "--mode".into(), mode.into(), "--version".into(), version]
+            .into()
     }
 }
 
@@ -453,6 +505,23 @@ mod tests {
             let got = parse(args.to_args("--launch-guard")).unwrap().command;
             assert_eq!(got, Command::LaunchGuard(args));
         }
+    }
+
+    #[test]
+    fn update_arguments_survive_the_round_trip() {
+        let version = Version::parse("1.2.3").unwrap();
+        let args = UpdateArgs { target: r"C:\a b\x.exe".into(), mode: Mode::Full, version };
+        let got = parse(args.to_args()).unwrap().command;
+        assert_eq!(got, Command::Update(args, None));
+        assert!(p("--update x.exe --mode full").is_err());
+        assert!(p("--update x.exe --mode full --version 1.x").is_err());
+    }
+
+    #[test]
+    fn a_folder_with_updates_is_for_test_copies() {
+        assert!(p("--try --feed x").is_err());
+        assert!(p("--feed x --data-dir y").is_err());
+        assert!(p("--try --feed x --data-dir y").is_ok());
     }
 
     #[test]

@@ -12,7 +12,7 @@ use bar_platform::sync::SingleInstance;
 use bar_platform::{crash, log, shortcut};
 
 use crate::paths::Paths;
-use crate::{Outcome, restore, switching};
+use crate::{Outcome, restore, switching, update};
 
 /// Where everything goes. The test has places of its own.
 struct Places {
@@ -190,6 +190,7 @@ pub fn uninstall(paths: &Paths, dry_run: bool) -> Outcome {
         }
     }
     let mut problems = places.remove();
+    update::forget_all(paths);
     problems.extend(autostart::remove(RunKey::EveryLogin, APP_NAME).err());
     if problems.is_empty() {
         return Ok(format!("{APP_NAME} is gone. Your settings are still in {settings}"));

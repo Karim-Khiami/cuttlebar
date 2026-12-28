@@ -245,6 +245,7 @@ impl Sample {
                 ..Default::default()
             })),
             screens: vec![screen],
+            updates: Default::default(),
             measure: self.fonts.clone(),
         });
         self.carry_out(&mut state, first);

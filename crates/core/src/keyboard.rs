@@ -162,9 +162,26 @@ pub struct Verdict {
     /// Ask Windows which letters this key types, and send them as an event.
     pub letters: bool,
     pub event: Option<Event>,
+    /// What happens to the focus that was borrowed for Win.
+    pub loan: Loan,
 }
 
-const PASS: Verdict = Verdict { swallow: false, mask: false, letters: false, event: None };
+/// Windows hides the keys of a program with administrator rights from the hook.
+/// So Tidebar borrows the focus from such a program while Win is down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Loan {
+    /// Nothing changes.
+    #[default]
+    Keep,
+    /// The program gets the focus back before Windows hears about this key.
+    Return,
+    /// Tidebar opens something, which takes the focus over. If nothing does, the
+    /// program gets it back a moment later.
+    PassOn,
+}
+
+const PASS: Verdict =
+    Verdict { swallow: false, mask: false, letters: false, event: None, loan: Loan::Keep };
 const SWALLOW: Verdict = Verdict { swallow: true, ..PASS };
 
 /// How long after a tap on Win the typed letters go to Start, in milliseconds,
@@ -183,6 +200,8 @@ pub struct Keyboard {
     switching: bool,
     /// Until then, keys belong to the Start that is about to open.
     opening: Option<u64>,
+    /// The focus is borrowed from a program with administrator rights.
+    borrowed: bool,
 }
 
 impl Keyboard {
@@ -209,6 +228,24 @@ impl Keyboard {
         self.switching
     }
 
+    /// Only a hotkey told that Win went down, and the focus is borrowed since
+    /// then. From here on the hook hears everything.
+    pub fn borrowed(&mut self, win: u32) {
+        self.down = vec![win];
+        self.win_alone = self.taken.win && !self.switching;
+        self.opening = None;
+        self.borrowed = true;
+    }
+
+    /// Some keys go up without the hook hearing it: on the lock screen, or when
+    /// their shortcut opened a program with administrator rights, like
+    /// Ctrl+Shift+Esc does. `is_down` asks Windows, which doesn't know about the
+    /// hidden ones.
+    pub fn forget_released(&mut self, is_down: impl Fn(u32) -> bool) {
+        let hidden = &self.hidden;
+        self.down.retain(|c| hidden.contains(c) || is_down(*c));
+    }
+
     fn is_down(&self, codes: [u32; 2]) -> bool {
         self.down.iter().any(|c| codes.contains(c))
     }
@@ -227,7 +264,12 @@ impl Keyboard {
         if !repeats {
             self.down.push(key);
         }
-        let verdict = self.decide(key, repeats, now);
+        let mut verdict = self.decide(key, repeats, now);
+        // Shift and the others may still become a part of Tidebar's own keys.
+        if self.borrowed && !repeats && !is_modifier(key) {
+            self.borrowed = false;
+            verdict.loan = if verdict.swallow { Loan::PassOn } else { Loan::Return };
+        }
         // Swallowing only the repeats doesn't hide a key: Windows saw it go down.
         if verdict.swallow && !repeats {
             self.hidden.push(key);
@@ -236,8 +278,7 @@ impl Keyboard {
     }
 
     fn decide(&mut self, key: u32, repeats: bool, now: u64) -> Verdict {
-        let is_modifier =
-            matches!(key, LEFT_WIN | RIGHT_WIN) || (LEFT_SHIFT..=RIGHT_ALT).contains(&key);
+        let is_modifier = is_modifier(key);
         if matches!(key, LEFT_WIN | RIGHT_WIN) {
             if repeats {
                 return PASS;
@@ -293,6 +334,17 @@ impl Keyboard {
     }
 
     pub fn release(&mut self, key: u32, now: u64) -> Verdict {
+        let verdict = self.decide_release(key, now);
+        let ends = matches!(key, LEFT_WIN | RIGHT_WIN) && std::mem::take(&mut self.borrowed);
+        let loan = match (ends, &verdict.event) {
+            (false, _) => Loan::Keep,
+            (true, Some(_)) => Loan::PassOn,
+            (true, None) => Loan::Return,
+        };
+        Verdict { loan, ..verdict }
+    }
+
+    fn decide_release(&mut self, key: u32, now: u64) -> Verdict {
         self.down.retain(|c| *c != key);
         let was_hidden = self.hidden.contains(&key);
         self.hidden.retain(|c| *c != key);
@@ -311,6 +363,10 @@ impl Keyboard {
             _ => PASS,
         }
     }
+}
+
+fn is_modifier(key: u32) -> bool {
+    matches!(key, LEFT_WIN | RIGHT_WIN) || (LEFT_SHIFT..=RIGHT_ALT).contains(&key)
 }
 
 #[cfg(test)]
@@ -422,6 +478,64 @@ mod tests {
         let mut keys = Keyboard::new(Taken { clips: false, ..ALL });
         keys.press(LEFT_WIN, 0);
         assert_eq!(keys.press(V, 0), PASS);
+    }
+
+    #[test]
+    fn win_works_over_a_program_with_administrator_rights() {
+        let borrowed = |taken| {
+            let mut keys = Keyboard::new(taken);
+            keys.borrowed(LEFT_WIN);
+            assert_eq!(keys.press(LEFT_WIN, 30), PASS, "it repeats while it is down");
+            keys
+        };
+        let up = borrowed(ALL).release(LEFT_WIN, 60);
+        assert_eq!(up, Verdict { event: Some(Event::StartKey), loan: Loan::PassOn, ..PASS });
+
+        // A shortcut of Windows works on the program, so that needs the focus.
+        let mut keys = borrowed(ALL);
+        assert_eq!(keys.press(LEFT_SHIFT, 0), PASS);
+        assert_eq!(keys.press(A, 0), Verdict { loan: Loan::Return, ..PASS });
+        assert_eq!(keys.release(A, 0), PASS);
+        assert_eq!(keys.release(LEFT_WIN, 0), PASS, "it was returned already");
+
+        // Tidebar's own shortcuts work there too.
+        let mut keys = borrowed(ALL);
+        let event = Some(Event::Number { place: 1, new: false });
+        let verdict = Verdict { mask: true, event, loan: Loan::PassOn, ..SWALLOW };
+        assert_eq!(keys.press(0x32, 0), verdict);
+        assert_eq!(keys.release(LEFT_WIN, 0), PASS);
+
+        // Win and a click.
+        let mut keys = borrowed(ALL);
+        keys.mouse();
+        assert_eq!(keys.release(LEFT_WIN, 0), Verdict { loan: Loan::Return, ..PASS });
+    }
+
+    #[test]
+    fn a_key_that_went_up_unheard_is_forgotten() {
+        // This opens Task Manager, and the hook doesn't hear the keys go up.
+        let mut keys = Keyboard::new(ALL);
+        for key in [LEFT_CTRL, LEFT_SHIFT, ESCAPE] {
+            assert_eq!(keys.press(key, 0), PASS);
+        }
+        keys.forget_released(|_| false);
+        assert_eq!(keys.press(LEFT_WIN, 900), Verdict { mask: true, ..PASS });
+        assert_eq!(keys.release(LEFT_WIN, 950).event, Some(Event::StartKey));
+
+        // Win+L: on the way back, a number is only a number.
+        let mut keys = Keyboard::new(ALL);
+        keys.press(LEFT_WIN, 0);
+        keys.press(0x4C, 0);
+        keys.forget_released(|_| false);
+        assert_eq!(keys.press(0x31, 900), PASS);
+
+        // Windows doesn't know about a hidden key, so its answer doesn't count.
+        let mut keys = Keyboard::new(ALL);
+        keys.press(LEFT_WIN, 0);
+        keys.press(0x31, 0);
+        keys.forget_released(|key| key == LEFT_WIN);
+        assert_eq!(keys.press(0x31, 0).event, None, "it only repeats");
+        assert_eq!(keys.release(0x31, 0), SWALLOW);
     }
 
     #[test]

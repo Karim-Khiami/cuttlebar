@@ -38,5 +38,6 @@ pub mod theme;
 pub mod tiles;
 pub mod titles;
 pub mod units;
+pub mod update;
 pub mod weather;
 pub mod web;

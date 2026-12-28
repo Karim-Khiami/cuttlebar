@@ -5,7 +5,9 @@ from common import *
 before = outside()
 # The strip at the top, the widgets, the note and the round buttons.
 main = start(*CLICKABLE, config="title_buttons = true\n")
-bar, desk = user32.FindWindowW(window_class("Input"), None), user32.FindWindowW(window_class("Desk"), None)
+bar = user32.FindWindowW(window_class("Input"), None)
+# The widgets come a moment after the bar.
+desk = until(lambda: user32.FindWindowW(window_class("Desk"), None))
 keys = user32.FindWindowW(window_class("Keys"), None)
 width = user32.GetSystemMetrics(0)
 time.sleep(1)

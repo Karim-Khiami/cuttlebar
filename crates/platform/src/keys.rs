@@ -25,7 +25,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::PCWSTR;
 
 use crate::window::{class, push};
-use crate::{HWND, Result, clipboard, hook, log};
+use crate::{HWND, Result, clipboard, hook, loan, log};
 
 const HOTKEY: i32 = 7;
 const TIMER: usize = 1;
@@ -77,7 +77,7 @@ impl Keys {
         // SAFETY: the window belongs to this thread, and the other calls only
         // use plain values.
         unsafe {
-            self.before = GetForegroundWindow();
+            self.before = loan::behind();
             OPEN.set(true);
             let how = SWP_NOACTIVATE | SWP_SHOWWINDOW;
             let _ = SetWindowPos(self.window, Some(HWND_TOPMOST), x, y, 1, 1, how);

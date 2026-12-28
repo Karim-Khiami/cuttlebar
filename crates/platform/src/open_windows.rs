@@ -86,6 +86,9 @@ struct Watch {
     sent_front: Option<Front>,
     /// The user is moving the window in front, or changing its size.
     moving: bool,
+    /// Which window was looked at last, and does it belong to a program with
+    /// administrator rights?
+    above: (isize, bool),
     /// Its title has changed, and will be read soon.
     renamed: bool,
     /// Follows the window in front while it moves or changes size.
@@ -155,6 +158,7 @@ fn run(notifier: Notifier) -> Result<()> {
         sent: Vec::new(),
         sent_front: None,
         moving: false,
+        above: (0, false),
         renamed: false,
         follow: None,
     }));
@@ -326,6 +330,11 @@ impl Watch {
             self.follow_moves_of(window);
         }
         front.moving = self.moving;
+        // Our own windows come in between, so this has a memory of its own.
+        if self.above.0 != front.window {
+            self.above = (front.window, process::is_out_of_reach(owner(front.window)));
+        }
+        front.above = self.above.1;
         // While Start has the keyboard, the app in front stays marked.
         if self.sent_front != Some(front) && !is_own(front.window) {
             self.sent_front = Some(front);
@@ -491,6 +500,7 @@ fn describe_front(window: HWND) -> Front {
                 maximize: style & WS_MAXIMIZEBOX.0 != 0,
             },
             moving: false,
+            above: false,
             // Browsers in full screen stay "maximized" but lose their frame.
             maximized: IsZoomed(window).as_bool() && framed != 0,
             desktop: window == GetShellWindow() || class == "WorkerW" || class == "Progman",
