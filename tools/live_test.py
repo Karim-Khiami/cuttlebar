@@ -1,8 +1,8 @@
 """Tests --try and the guard with real processes, in under a minute.
 
 Only uses --try, so the taskbar is never touched. The parts live_bar.py,
-live_hide.py and live_desk.py need the keyboard focus, so they run one after the
-other. Next to the last one, live_ends.py ends bars in every possible way,
+live_hide.py, live_pins.py, live_extras.py and live_desk.py need the keyboard focus,
+or end a pull of another part by taking it, so they run one after the other. Next to the last one, live_ends.py ends bars in every possible way,
 live_update.py lets a copy of the program replace itself, and live_refuse.py
 offers it versions that it must not keep. live_move.py turns a bar with the former
 name into this one.
@@ -30,6 +30,6 @@ def show(started):
     return process.returncode == 0
 
 
-good = [show(begin("bar")), show(begin("hide"))]
+good = [show(begin("bar")), show(begin("hide")), show(begin("pins")), show(begin("extras"))]
 good += [show(part) for part in [begin("desk"), begin("ends"), begin("update"), begin("refuse"), begin("move")]]
 sys.exit(not all(good))

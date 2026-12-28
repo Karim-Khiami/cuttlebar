@@ -12,6 +12,7 @@ pub mod com;
 pub mod console;
 pub mod crash;
 pub mod desk;
+pub mod drop;
 pub mod files;
 pub mod find;
 pub mod hook;

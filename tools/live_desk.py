@@ -114,7 +114,7 @@ if until(idle, 25):
         check("the strip leaves the place to the maximized window", not islands, parts(bar))
         across = [int(place.left + (place.right - place.left) * part) for part in (0.02, 0.1, 0.3, 0.5, 0.7)]
         owners = [user32.WindowFromPoint(wintypes.POINT(x, int(place.top + 24 * dip))) for x in across]
-        check("its title belongs to it again", all(o == window for o in owners), owners)
+        check("its title belongs to it again", all(o == window for o in owners), [class_of(o) for o in owners])
         check("the clock is on the bar meanwhile, with the way to Quit", len(low()) == 5, low())
         row = until(lambda: next((p for p in at_top() if p[2] > width - 30 * dip), None), 2)
         check("its own buttons are the only thing up there", row is not None and len(at_top()) == 1, at_top())

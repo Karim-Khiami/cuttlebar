@@ -14,7 +14,7 @@ This is an early version. It was built and tested on one PC with one screen.
 
 Open `cuttlebar.exe`, and it asks what you want. Yes installs it in the place of the Windows taskbar. No only shows it beside your normal taskbar, and nothing changes on your PC.
 
-The file isn't signed yet, so Windows may warn you about an unknown publisher. One virus scanner flags 0.6.0, and Windows Defender deleted older versions. [This is what we know about it](#what-virus-scanners-say). Each release has the SHA-256 of its file.
+The file isn't signed yet, so Windows may warn you about an unknown publisher. Two virus scanners flag 0.7.0, and Windows Defender deleted some older versions. [This is what we know about it](#what-virus-scanners-say). Each release has the SHA-256 of its file.
 
 To get the Windows taskbar back, right-click the clock on the bar and choose Quit, or open "Restore the Windows taskbar" in Start. To remove Cuttlebar, use the Windows settings, under Apps.
 
@@ -30,13 +30,13 @@ These are the places to look at first:
 
 ### What virus scanners say
 
-On 28 December 2026, 1 of 69 scanners on VirusTotal flagged version 0.6.0. [This is the report](https://www.virustotal.com/gui/file/20d096e55e6e172f05f8078181b97ca0050d580b7ba2b3f36069b4dd2e0966e3). It shows another file name, but the SHA-256 is the one of the download. Bkav Pro calls the file `W32.Malware.523AF558`. That is the word malware with a number, and it names no known virus. We think it is a false alarm. The scanner of Microsoft found nothing.
+On 29 December 2026, 2 of 69 scanners on VirusTotal flagged version 0.7.0. [This is the report](https://www.virustotal.com/gui/file/09f19ac8553148d08ba28b182b04e09a24e1436475594d376475f594cbcc51fb). Bkav Pro calls the file `W32.Malware.343B4CEA`, which is the word malware with a number and names no known virus. Microsoft calls it `Trojan:Win32/Wacatac.B!ml`, where `!ml` usually means that a machine-learning model made a guess. We think that both are false alarms.
 
-That was different before. Microsoft flagged 0.4.0, 0.4.1 and 0.5.0 as `Trojan:Win32/Wacatac.B!ml`, where `!ml` usually means that a machine-learning model made a guess. On our own PC, Windows Defender deleted 0.4.0 two minutes after we installed it, and 0.5.0 after three hours. The name there was `Trojan:Script/Wacatac.B!ml`. The Windows taskbar came back both times. We reported both files to Microsoft, which is still checking them.
+Microsoft gave 0.4.0, 0.4.1 and 0.5.0 the same name, and it found nothing in 0.6.0. On our own PC, Windows Defender deleted 0.4.0 two minutes after we installed it, and 0.5.0 after three hours. The name there was `Trojan:Script/Wacatac.B!ml`. The Windows taskbar came back both times. We reported both files to Microsoft, which is still checking them.
 
-The same can happen with this version, even though the scan looks good today. Cuttlebar does some things that malware does too. It listens for the Windows key and Alt+Tab, starts with Windows and downloads its own updates. The file is also new and has no signature yet, so Windows can't tell who made it. We are working on signing it.
+The same can happen with this version. Cuttlebar does some things that malware does too. It listens for the Windows key and Alt+Tab, starts with Windows and downloads its own updates. The file is also new and has no signature yet, so Windows can't tell who made it. We are working on signing it.
 
-Please don't turn off your virus scanner for Cuttlebar. If you prefer to wait, [version 0.3.1](https://github.com/Karim-Khiami/tidebar-downloads/releases/tag/v0.3.1) had 0 of 70, but it doesn't update itself.
+Please don't turn off your virus scanner for Cuttlebar. If you prefer an older version, [0.6.0](https://github.com/Karim-Khiami/cuttlebar/releases/tag/v0.6.0) had 1 of 69, and [0.3.1](https://github.com/Karim-Khiami/tidebar-downloads/releases/tag/v0.3.1) had 0 of 70, but it doesn't update itself.
 
 ## Build it
 

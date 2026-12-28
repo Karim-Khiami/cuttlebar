@@ -74,7 +74,7 @@ pub struct Entry {
 }
 
 /// Where Windows keeps an entry for each app.
-const APPS: &str = r"shell:AppsFolder\";
+pub const APPS: &str = r"shell:AppsFolder\";
 
 impl Entry {
     pub fn app(name: String, id: &str, exe: Option<String>) -> Self {
@@ -125,7 +125,18 @@ impl Entry {
             open: self.open.clone(),
             app_id: self.app_id().filter(own).map(String::from),
             exe: self.exe.clone(),
+            ..Pin::default()
         }
+    }
+
+    /// The browser itself, for a pin with one of its profiles. The profile is
+    /// behind the browser's id then, with a dot in between.
+    pub fn is_browser_of(&self, pin: &Pin) -> bool {
+        let same_exe =
+            matches!((&self.exe, &pin.exe), (Some(a), Some(b)) if a.eq_ignore_ascii_case(b));
+        let id = pin.app_id.as_deref().zip(self.app_id());
+        same_exe
+            && id.is_some_and(|(id, own)| id.strip_prefix(own).is_some_and(|r| r.starts_with('.')))
     }
 }
 

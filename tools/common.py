@@ -102,14 +102,16 @@ PIN = "[[pin]]\nname = 'Never clicked'\nopen = 'C:\\Windows\\System32\\winver.ex
 PLAIN = "top_strip = false\nquick_note = false\nwidgets = false\n"
 
 
-def start(*args, config=PLAIN):
+def start(*args, config=PLAIN, pins=None):
     """Starts --try with an empty data folder and waits until its bar is up."""
     # The last guard may still have its log open.
     until(lambda: shutil.rmtree(DATA, ignore_errors=True) or not DATA.exists())
+    DATA.mkdir(parents=True)
+    # Also for a bar that nobody clicks on: its strip would lie on the windows of
+    # another part that runs at the same time.
+    (DATA / "config.toml").write_text(config, encoding="utf-8")
     if CLICKABLE[0] in args:
-        DATA.mkdir(parents=True)
-        (DATA / "pins.toml").write_text(PIN, encoding="utf-8")
-        (DATA / "config.toml").write_text(config, encoding="utf-8")
+        (DATA / "pins.toml").write_text(pins or PIN, encoding="utf-8")
     main = subprocess.Popen([EXE, "--try", *args, "--data-dir", DATA])
     # If this script stops early, nothing of it may stay on the screen.
     atexit.register(lambda: main.poll() is None and main.kill())
@@ -123,6 +125,12 @@ def start(*args, config=PLAIN):
 def guard_pid():
     found = re.findall(r"guard\[(\d+)\] watching", log())
     return int(found[-1]) if found else None
+
+
+def class_of(window):
+    name = ctypes.create_unicode_buffer(256)
+    user32.GetClassNameW(wintypes.HWND(window), name, 256)
+    return name.value
 
 
 def alive(pid):

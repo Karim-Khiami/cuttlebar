@@ -87,6 +87,7 @@ figure.pill img { object-position: 66% 100%; }
 figure.desk img { height: auto; aspect-ratio: 1920 / 1200; }
 figure.day img { flex: 1 1 0; min-height: 300px; height: auto; object-position: 100% 100%; }
 figure.half img { height: auto; aspect-ratio: 1100 / 768; object-position: 50% 0; }
+figure.row img { aspect-ratio: 1100 / 330; object-position: 8% 100%; }
 figcaption { margin-top: 12px; max-width: 56ch; color: #d3dee2; }
 figcaption b { display: block; color: #fff; font-size: 19px; }
 

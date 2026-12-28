@@ -10,18 +10,20 @@ use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Mutex, Once, OnceLock};
 use std::thread;
 
-use bar_core::apps::WindowInfo;
+use bar_core::apps::{Relaunch, WindowInfo};
 use bar_core::layout::{PixelRect, to_pixels};
 use bar_core::screen::Front;
 use bar_core::state::Event;
 use bar_core::titles::Can;
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, PROPERTYKEY, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
 };
-use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
+use windows::Win32::Storage::EnhancedStorage::{
+    PKEY_AppUserModel_ID, PKEY_AppUserModel_RelaunchCommand,
+    PKEY_AppUserModel_RelaunchDisplayNameResource, PKEY_AppUserModel_RelaunchIconResource,
+};
 use windows::Win32::Storage::Packaging::Appx::GetApplicationUserModelId;
-use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
 use windows::Win32::System::Threading::{
     GetCurrentProcessId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -30,7 +32,9 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
-use windows::Win32::UI::Shell::{QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
+use windows::Win32::UI::Shell::{
+    QUNS_RUNNING_D3D_FULL_SCREEN, SHLoadIndirectString, SHQueryUserNotificationState,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     ANIMATIONINFO, DefWindowProcW, DispatchMessageW, EVENT_OBJECT_CLOAKED, EVENT_OBJECT_DESTROY,
     EVENT_OBJECT_HIDE, EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_NAMECHANGE,
@@ -45,12 +49,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WINEVENT_SKIPOWNPROCESS, WM_APP, WM_TIMER, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
     WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SYSMENU, WS_THICKFRAME,
 };
-use windows::core::{BOOL, PWSTR, w};
+use windows::core::{BOOL, PCWSTR, PWSTR, w};
 
 use crate::com::Com;
 use crate::look::text;
 use crate::window::{Notifier, hidden};
-use crate::{Handle, Result, log, monitor, process};
+use crate::work::take;
+use crate::{Handle, Result, log, monitor, process, wide};
 
 const TIMER_LIST: usize = 1;
 const TIMER_FRONT: usize = 2;
@@ -267,7 +272,7 @@ unsafe extern "system" fn procedure(
             let _ = unsafe { KillTimer(Some(window), wparam.0) };
             with_watch(|watch| match wparam.0 {
                 TIMER_FRONT | TIMER_SETTLED => watch.look_at_front(),
-                TIMER_TITLE => watch.look_at_title(),
+                TIMER_TITLE => watch.look_at_titles(),
                 _ => {
                     watch.look_at_list();
                     watch.look_at_front();
@@ -296,7 +301,15 @@ unsafe extern "system" fn procedure(
         }
         _ => {
             with_watch(|watch| {
-                let flashes = is_shell_message(message) && wparam.0 as u32 == HSHELL_FLASH;
+                if !is_shell_message(message) {
+                    return;
+                }
+                // A new title, which can have the number of new messages in it.
+                if wparam.0 as u32 == HSHELL_REDRAW && !std::mem::replace(&mut watch.renamed, true)
+                {
+                    watch.soon(TIMER_TITLE, TITLE_DELAY_MS);
+                }
+                let flashes = wparam.0 as u32 == HSHELL_FLASH;
                 if flashes && !watch.calling.contains(&lparam.0) {
                     watch.calling.push(lparam.0);
                     watch.soon(TIMER_LIST, LIST_DELAY_MS);
@@ -366,14 +379,18 @@ impl Watch {
         }
     }
 
-    /// Only the title of the window in front, for the strip at the top.
-    fn look_at_title(&mut self) {
+    /// Only the titles, which is much quicker than the whole list.
+    fn look_at_titles(&mut self) {
         self.renamed = false;
-        let front = self.sent_front.map_or(0, |f| f.window);
-        let Some(window) = self.sent.iter_mut().find(|w| w.handle == front) else { return };
-        let new = title(HWND(front as *mut _));
-        if new != window.title && !new.is_empty() {
-            window.title = new;
+        let mut changed = false;
+        for window in &mut self.sent {
+            let new = title(HWND(window.handle as *mut _));
+            if new != window.title && !new.is_empty() {
+                window.title = new;
+                changed = true;
+            }
+        }
+        if changed {
             self.notifier.send(Event::Windows(self.sent.clone()));
         }
     }
@@ -402,10 +419,15 @@ impl Watch {
                 unsafe { GetWindowThreadProcessId(*window, Some(&mut process)) };
                 used.push(process);
                 let program = self.programs.entry(process).or_insert_with(|| program(process));
-                (!program.0.is_empty()).then(|| WindowInfo {
+                if program.0.is_empty() {
+                    return None;
+                }
+                let (app_id, relaunch) = own_words(*window);
+                Some(WindowInfo {
                     handle: window.0 as isize,
                     title: title(*window),
-                    app_id: app_id(*window).or(program.1.clone()),
+                    app_id: app_id.or(program.1.clone()),
+                    relaunch,
                     exe: program.0.clone(),
                     // SAFETY: works for any window.
                     minimized: unsafe { IsIconic(*window) }.as_bool(),
@@ -601,27 +623,79 @@ pub(crate) fn program(process: u32) -> (String, Option<String>) {
     }
 }
 
-/// The id that the window gave itself.
-fn app_id(window: HWND) -> Option<String> {
-    // SAFETY: COM runs on this thread. The text ends with a zero and is freed
-    // after it was copied.
-    let id = unsafe {
-        let store: IPropertyStore = SHGetPropertyStoreForWindow(window).ok()?;
-        let value = store.GetValue(&PKEY_AppUserModel_ID).ok()?;
+/// What the window says about its app: the id, and how to start it again.
+fn own_words(window: HWND) -> (Option<String>, Option<Relaunch>) {
+    // SAFETY: COM runs on this thread, and the call works for any window.
+    let Ok(store) = (unsafe { SHGetPropertyStoreForWindow::<IPropertyStore>(window) }) else {
+        return (None, None);
+    };
+    let Some(app_id) = text_in(&store, &PKEY_AppUserModel_ID) else { return (None, None) };
+    // Windows wants the command and the name together, and only with an own id.
+    let relaunch = || {
+        Some(Relaunch {
+            command: text_in(&store, &PKEY_AppUserModel_RelaunchCommand)?,
+            name: resolved(text_in(&store, &PKEY_AppUserModel_RelaunchDisplayNameResource)?)?,
+            icon: text_in(&store, &PKEY_AppUserModel_RelaunchIconResource),
+        })
+    };
+    let relaunch = relaunch();
+    (Some(app_id), relaunch)
+}
+
+fn text_in(store: &IPropertyStore, key: &PROPERTYKEY) -> Option<String> {
+    // SAFETY: the store is alive, and `take` frees the text.
+    let text = unsafe {
+        let value = store.GetValue(key).ok()?;
         if value.is_empty() {
             return None;
         }
-        let raw = PropVariantToStringAlloc(&value).ok()?;
-        let id = raw.to_string();
-        CoTaskMemFree(Some(raw.0.cast()));
-        id.ok()?
+        take(PropVariantToStringAlloc(&value).ok()?)?
     };
-    (!id.is_empty()).then_some(id)
+    (!text.is_empty()).then_some(text)
+}
+
+/// A name can be a place in a program's file, such as `@shell32.dll,-19263`.
+fn resolved(name: String) -> Option<String> {
+    if !name.starts_with('@') {
+        return Some(name);
+    }
+    let mut found = [0u16; 256];
+    // SAFETY: the name ends with a zero, and Windows gets the size of the buffer.
+    unsafe { SHLoadIndirectString(PCWSTR(wide(&name).as_ptr()), &mut found, None) }.ok()?;
+    let end = found.iter().position(|c| *c == 0)?;
+    String::from_utf16(&found[..end]).ok().filter(|name| !name.is_empty())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Prints how each window's app wants to be started again. Names can be the
+    /// names of people, so it only prints their length.
+    #[test]
+    #[ignore = "looks at the windows that are open right now"]
+    fn what_windows_say_about_their_apps() {
+        let _com = Com::start().unwrap();
+        let mut handles: Vec<HWND> = Vec::new();
+        // SAFETY: as in `look_at_list`.
+        unsafe { EnumWindows(Some(collect), LPARAM(&raw mut handles as isize)) }.unwrap();
+        handles.retain(|w| belongs_on_the_bar(*w));
+        for window in handles {
+            let started = std::time::Instant::now();
+            let (id, relaunch) = own_words(window);
+            let took = started.elapsed();
+            let Some(r) = relaunch else {
+                println!("{id:?} says nothing more, {took:?}");
+                continue;
+            };
+            println!(
+                "{id:?} {took:?}\n  {}\n  name of {} letters, icon {:?}",
+                r.command,
+                r.name.chars().count(),
+                r.icon
+            );
+        }
+    }
 
     /// Prints programs and ids, but no titles.
     #[test]
@@ -637,9 +711,10 @@ mod tests {
             // SAFETY: `process` is valid for writing.
             unsafe { GetWindowThreadProcessId(window, Some(&mut process)) };
             let (exe, package) = program(process);
-            let own = app_id(window);
+            let (own, relaunch) = own_words(window);
             let request = bar_core::state::Request::Load {
                 app: 1,
+                icon: relaunch.and_then(|r| r.icon),
                 target: Some(exe.clone()),
                 app_id: own.clone().or(package.clone()),
                 window: window.0 as isize,

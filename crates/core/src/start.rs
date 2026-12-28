@@ -328,7 +328,8 @@ impl Start {
 
     /// The app of an icon on the bar, if Start knows it.
     pub fn entry_of(&self, pin: &Pin) -> Option<&Entry> {
-        self.apps.iter().find(|entry| entry.is_same_as(pin))
+        let own = self.apps.iter().find(|entry| entry.is_same_as(pin));
+        own.or_else(|| self.apps.iter().find(|entry| entry.is_browser_of(pin)))
     }
 
     pub fn has_apps(&self) -> bool {

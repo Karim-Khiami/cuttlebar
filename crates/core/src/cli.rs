@@ -25,6 +25,14 @@ pub enum ViewName {
     Themes,
     /// The bar with an app's right-click menu.
     Menu,
+    /// The same menu for a browser with a certain profile open.
+    Profile,
+    /// The bar while an icon is pulled to another place.
+    Order,
+    /// A folder on the bar, with its panel open.
+    Folder,
+    /// Unread messages, and the volume of one app.
+    Badges,
     /// The pill's panel.
     Pill,
     /// The windows of an app above its icon.
@@ -75,6 +83,10 @@ impl ViewName {
             "styles" => Some(Self::Styles),
             "themes" => Some(Self::Themes),
             "menu" => Some(Self::Menu),
+            "profile" => Some(Self::Profile),
+            "order" => Some(Self::Order),
+            "folder" => Some(Self::Folder),
+            "badges" => Some(Self::Badges),
             "pill" => Some(Self::Pill),
             "preview" => Some(Self::Preview),
             "quick" => Some(Self::Quick),
@@ -221,6 +233,7 @@ Usage: cuttlebar.exe [command]
   --render VIEW FILE    Draw a view into a PNG file. Views: bar, menu, pill, start,
                         search, preview, windows, quick, wifi, sounds, day, settings,
                         extras, clips, load, top, desk, note, titles, prompt, update,
+                        profile, order, folder, badges,
                         barpage, styles, themes, timer, units, web, shortcuts,
                         appmenu.
 

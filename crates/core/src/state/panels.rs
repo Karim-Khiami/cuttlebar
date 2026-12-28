@@ -6,8 +6,10 @@ use std::collections::hash_map::Entry;
 use super::{
     Command, Event, OpenMenu, Request, State, area, corner_tile, palette, redraw_if, replace,
 };
+use crate::apps::{pinned_apps, unpin};
 use crate::bar::Target;
 use crate::canvas::{Canvas, Hit, Touch};
+use crate::field::Field;
 use crate::keyboard::Key;
 use crate::layout::{DipRect, to_pixels};
 use crate::options::Wish;
@@ -19,7 +21,7 @@ use crate::settings::StartPlace;
 use crate::start::Step;
 use crate::style::Place;
 use crate::tiles::{self, Switcher};
-use crate::{note, options, pill, start};
+use crate::{folder, note, options, pill, start};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -35,6 +37,10 @@ pub(super) enum Kind {
     Clips,
     /// A place to write something down.
     Note,
+    /// The apps in a folder on the bar.
+    Folder(u64),
+    /// The same, while its name is being changed.
+    Rename(u64),
     /// The windows of an app, above its icon.
     Preview(u64),
     /// The last windows, at the left edge of the screen.
@@ -51,6 +57,9 @@ impl Kind {
 
     /// A second click there closes it.
     pub fn belongs_to(self, target: Target) -> bool {
+        if let (Self::Folder(folder) | Self::Rename(folder), Target::App(app)) = (self, target) {
+            return folder == app;
+        }
         matches!(
             (self, target),
             (Self::Pill, Target::Pill)
@@ -63,7 +72,15 @@ impl Kind {
 
     /// Letters and keys go to this panel.
     pub fn wants_keys(self) -> bool {
-        matches!(self, Self::Start | Self::Switcher | Self::Options | Self::Clips | Self::Note)
+        matches!(
+            self,
+            Self::Start
+                | Self::Switcher
+                | Self::Options
+                | Self::Clips
+                | Self::Note
+                | Self::Rename(_)
+        )
     }
 }
 
@@ -90,6 +107,9 @@ impl State {
             Kind::Options => (options::PANEL, Target::Empty),
             Kind::Clips => (self.clips.size(), Target::Status),
             Kind::Note => (note::PANEL, Target::Corner),
+            Kind::Folder(app) | Kind::Rename(app) => {
+                (folder::size(self.apps.in_folder(app).count()), Target::App(app))
+            }
             Kind::Preview(app) => (self.tiles(screen, open.kind).1.size(), Target::App(app)),
             Kind::Strip => (self.tiles(screen, open.kind).1.size(), Target::Empty),
             Kind::Switcher => (Switcher::size(self.tiles(screen, open.kind).1), Target::Empty),
@@ -132,6 +152,11 @@ impl State {
             Kind::Options => self.options.panel(&mut canvas, &self.settings),
             Kind::Clips => self.clips.panel(&mut canvas),
             Kind::Note => self.note.panel(&mut canvas),
+            Kind::Folder(id) | Kind::Rename(id) => {
+                let apps: Vec<_> = self.apps.in_folder(id).collect();
+                let (field, front) = (self.naming.as_ref(), self.front.window);
+                folder::panel(&mut canvas, self.apps.get(id)?, &apps, field, front, self.loud);
+            }
             Kind::Preview(_) | Kind::Strip => {
                 let (tiles, grid) = self.tiles(screen, open.kind);
                 tiles::show(&mut canvas, grid, &tiles, None, 0.0);
@@ -151,7 +176,14 @@ impl State {
     pub(super) fn open_panel(&mut self, screen: usize, kind: Kind) -> Vec<Command> {
         let mut commands = self.close_all();
         match kind {
-            Kind::Preview(_) | Kind::Strip | Kind::Switcher => {}
+            Kind::Preview(_) | Kind::Strip | Kind::Switcher | Kind::Folder(_) => {}
+            Kind::Rename(folder) => {
+                let mut field = Field::default();
+                field.typed(self.apps.get(folder).map_or("", |a| &a.name), folder::LONGEST);
+                // The first letter takes the place of the old name.
+                field.key(Key::SelectAll);
+                self.naming = Some(field);
+            }
             Kind::Pill => {
                 self.pill.opened();
                 commands.push(Command::System(SystemRequest::Load));
@@ -189,7 +221,9 @@ impl State {
             Kind::Pill => bar.rect_of(Target::Pill),
             Kind::Quick | Kind::Clips => bar.rect_of(Target::Status).or(bar.rect_of(Target::Clock)),
             Kind::Day => bar.rect_of(Target::Clock),
-            Kind::Preview(app) => bar.rect_of(Target::App(app)),
+            Kind::Preview(app) | Kind::Folder(app) | Kind::Rename(app) => {
+                bar.rect_of(Target::App(app))
+            }
             Kind::Strip => Some(DipRect::default()),
             Kind::Note => Some(corner_tile(&area)),
             // A bar at a side has its Start there too.
@@ -215,9 +249,22 @@ impl State {
         if panel.kind == Kind::Quick {
             commands.push(Command::Sound(SoundRequest::WatchApps(false)));
         }
+        if let (Kind::Rename(folder), Some(name)) = (panel.kind, self.naming.take()) {
+            commands.extend(self.rename(folder, name.text().trim()));
+        }
         commands.extend(self.save_note());
         commands.push(Command::Redraw);
         commands
+    }
+
+    /// Without a new name, the folder keeps the old one.
+    fn rename(&mut self, folder: u64, name: &str) -> Vec<Command> {
+        let old = self.pin_of(folder).filter(|pin| !name.is_empty() && pin.name != name);
+        let Some(pin) = self.pins.iter_mut().find(|pin| old.as_ref() == Some(*pin)) else {
+            return vec![];
+        };
+        pin.name = name.into();
+        self.pins_changed()
     }
 
     pub(super) fn close_all(&mut self) -> Vec<Command> {
@@ -231,7 +278,7 @@ impl State {
     }
 
     pub(super) fn entry_rows(&self, entry: &search::Entry) -> Vec<Row> {
-        panel::entry_menu(entry, self.pins.iter().any(|pin| entry.is_same_as(pin)))
+        panel::entry_menu(entry, pinned_apps(&self.pins).any(|pin| entry.is_same_as(pin)))
     }
 
     /// The menu for something in Start, with its corner at the pointer.
@@ -298,9 +345,9 @@ impl State {
 
     /// Keeps an app of Start on the bar, or removes it from there.
     pub(super) fn pin_entry(&mut self, entry: &search::Entry) -> Vec<Command> {
-        let before = self.pins.len();
-        self.pins.retain(|p| !entry.is_same_as(p));
-        if self.pins.len() == before {
+        if pinned_apps(&self.pins).any(|pin| entry.is_same_as(pin)) {
+            unpin(&mut self.pins, |pin| entry.is_same_as(pin));
+        } else {
             self.pins.push(entry.to_pin());
         }
         self.pins_changed()
@@ -380,6 +427,9 @@ impl State {
                 Some(Kind::Start) => self.start.select_text(clicks),
                 Some(Kind::Options) => self.options.select_text(clicks),
                 Some(Kind::Note) => self.note.select(clicks),
+                Some(Kind::Rename(_)) => {
+                    self.naming.iter_mut().for_each(|name| name.select(clicks));
+                }
                 _ => {}
             }
         }
@@ -396,6 +446,10 @@ impl State {
             Some(Kind::Start) => self.start.point(x, select, &*measure),
             Some(Kind::Options) => self.options.point(x, select, &*measure),
             Some(Kind::Note) => self.note.point(x, y, select, &*measure),
+            Some(Kind::Rename(_)) => {
+                let name = self.naming.iter_mut();
+                name.for_each(|name| folder::point(name, x, select, &*measure));
+            }
             _ => {}
         }
     }
@@ -406,6 +460,10 @@ impl State {
         match self.open_kind() {
             Some(Kind::Start) => self.start.follow(&*measure),
             Some(Kind::Options) => self.options.follow(&*measure),
+            Some(Kind::Rename(id)) => {
+                let count = self.apps.in_folder(id).count();
+                self.naming.iter_mut().for_each(|name| folder::follow(name, count, &*measure));
+            }
             _ => {}
         }
         let touch = self.panel.as_ref().map(|p| &p.touch);
@@ -463,6 +521,16 @@ impl State {
                 self.note.clear(&*self.measure);
                 vec![Command::Redraw]
             }
+            (_, Hit::App(app)) => {
+                let mut commands = self.close_panel();
+                commands.extend(self.click(*app, None));
+                commands
+            }
+            (Some(Kind::Folder(folder)), Hit::Text) => {
+                let screen = self.panel.as_ref().map_or(0, |p| p.screen);
+                self.open_panel(screen, Kind::Rename(folder))
+            }
+            (Some(Kind::Rename(_)), _) => vec![],
             // The caret went there when the button went down.
             (Some(Kind::Note | Kind::Start), Hit::Text) => vec![],
             (Some(Kind::Note), _) => vec![],
@@ -515,12 +583,16 @@ impl State {
 
     /// Opens something and closes the panel.
     fn leave_for(&mut self, target: String) -> Vec<Command> {
-        self.leave_with(Request::Start { app: None, target })
+        self.leave_with(Request::Start { app: None, target: target.into() })
     }
 
     pub(super) fn learn(&mut self, fact: Fact) -> Vec<Command> {
         match fact {
             Fact::News(news) => {
+                if let Some(news) = news.as_ref().filter(|_| !self.knows_news) {
+                    self.read.extend(news.iter().map(|n| n.id));
+                    self.knows_news = true;
+                }
                 let open = self.open_kind() == Some(Kind::Day);
                 self.day.set_news(news.filter(|_| self.settings.notifications), open);
             }
@@ -554,7 +626,7 @@ impl State {
                 commands
             }
             Step::Admin(entry) => {
-                let mut commands = vec![Command::Ask(Request::Elevate(entry.open.clone()))];
+                let mut commands = vec![Command::Ask(Request::Elevate(entry.open.clone().into()))];
                 commands.extend(self.count_entry(entry.open, true));
                 commands.extend(self.close_panel());
                 commands
@@ -568,7 +640,7 @@ impl State {
     }
 
     fn open_entry(&mut self, entry: &search::Entry) -> Vec<Command> {
-        let request = Request::Start { app: None, target: entry.open.clone() };
+        let request = Request::Start { app: None, target: entry.open.clone().into() };
         match entry.kind {
             search::Kind::Answer => return vec![Command::Copy(entry.open.clone())],
             search::Kind::Timer(seconds) => {
@@ -606,6 +678,10 @@ impl State {
                 self.note.typed(text, &*self.measure);
                 vec![Command::Redraw]
             }
+            Some(Kind::Rename(_)) => {
+                let longest = folder::LONGEST;
+                redraw_if(self.naming.as_mut().is_some_and(|name| name.typed(text, longest)))
+            }
             _ => vec![],
         }
     }
@@ -625,6 +701,7 @@ impl State {
                 Some(Kind::Start) => self.start.selected_text(),
                 Some(Kind::Options) => self.options.selected_text(),
                 Some(Kind::Note) => self.note.selected_text(),
+                Some(Kind::Rename(_)) => self.naming.as_ref().and_then(Field::selection),
                 _ => None,
             };
             let mut commands: Vec<_> = text.map(|t| Command::Copy(t.into())).into_iter().collect();
@@ -643,6 +720,15 @@ impl State {
                 self.fulfil(wish)
             }
             Some(Kind::Clips | Kind::Note) if key == Key::Escape => self.close_panel(),
+            Some(Kind::Rename(_)) => match key.plain() {
+                Key::Enter => self.close_panel(),
+                Key::Escape => {
+                    // The folder keeps its name.
+                    self.naming = None;
+                    self.close_panel()
+                }
+                _ => redraw_if(self.naming.as_mut().is_some_and(|name| name.key(key).is_some())),
+            },
             Some(Kind::Note) => redraw_if(self.note.key(key, &*self.measure)),
             _ => vec![],
         }
@@ -662,17 +748,42 @@ impl State {
                 Some(Kind::Options) => self.options.scroll(rows),
                 Some(Kind::Clips) => self.clips.scroll(rows),
                 Some(Kind::Note) => self.note.scroll(rows),
+                Some(Kind::Folder(_)) => {
+                    let over = self.panel.as_ref().and_then(|p| p.touch.over.clone());
+                    let Some(Hit::App(app)) = over else { return vec![] };
+                    return self.turn_app(app, turns);
+                }
                 _ => false,
             };
-            if moved {
-                return vec![Command::Redraw];
-            }
-        } else if self.target_at(screen, x, y) == Some(Target::Pill) {
-            let mut commands = self.pill.turn(turns);
-            commands.extend(self.redraw());
-            return commands;
+            return redraw_if(moved);
         }
-        vec![]
+        match self.target_at(screen, x, y) {
+            Some(Target::Pill) => {
+                let mut commands = self.pill.turn(turns);
+                commands.extend(self.redraw());
+                commands
+            }
+            Some(Target::App(app)) => {
+                let commands = self.turn_app(app, turns);
+                if commands.is_empty() {
+                    return commands;
+                }
+                // The windows of the app would cover its volume.
+                self.clicked = Some(app);
+                let shows = matches!(self.open_kind(), Some(Kind::Preview(_)));
+                let closed = if shows { self.close_panel() } else { vec![] };
+                closed.into_iter().chain(commands).collect()
+            }
+            _ => vec![],
+        }
+    }
+
+    /// Makes one app louder or quieter, five percent per notch.
+    fn turn_app(&mut self, app: u64, turns: f32) -> Vec<Command> {
+        let found = self.apps.get(app).filter(|a| self.settings.app_volume && !a.is_folder());
+        let Some(found) = found else { return vec![] };
+        let programs = found.programs();
+        vec![Command::Sound(SoundRequest::Turn { app, programs, by: turns * 0.05 })]
     }
 
     /// Everything that the open panel still needs from outside.

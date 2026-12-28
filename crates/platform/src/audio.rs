@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread;
 use std::time::Duration;
 
+use bar_core::apps::is_program_of;
 use bar_core::pill::{SoundRequest, Volume};
 use bar_core::quick::{AppSound, Fact};
 use bar_core::state::Event;
@@ -256,6 +257,25 @@ impl Apps {
         Fact::Sounds { output: self.output.clone(), apps }
     }
 
+    /// Makes an app louder or quieter. `None` if it has no sound.
+    fn turn(&self, programs: &[String], by: f32) -> Option<Volume> {
+        let of_app = |s: &&Session| programs.iter().any(|exe| is_program_of(exe, &s.exe));
+        let sessions: Vec<_> = self.sessions.iter().filter(of_app).collect();
+        // SAFETY: the sessions are alive, or answer with an error. The context is
+        // a constant, and Windows copies it.
+        unsafe {
+            let first = &sessions.first()?.volume;
+            let muted = first.GetMute().ok()?.as_bool();
+            let old = if muted { 0.0 } else { first.GetMasterVolume().ok()? };
+            let level = ((old + by) * 100.0).round().clamp(0.0, 100.0) / 100.0;
+            for Session { volume, .. } in sessions {
+                volume.SetMasterVolume(level, &OURS).ok()?;
+                volume.SetMute(false, &OURS).ok()?;
+            }
+            Some(Volume { level, muted: false })
+        }
+    }
+
     fn change(
         &self,
         exe: &str,
@@ -354,6 +374,23 @@ fn run(notes: &Receiver<Note>, own: Sender<Note>, notifier: &Notifier) -> crate:
                             app.SetMute(false, &OURS)
                         })
                     })
+                }
+                (Note::Ask(SoundRequest::Turn { app, programs, by }), _) => {
+                    // Nobody else watches the apps, so this looks only once.
+                    let mut once = None;
+                    if apps.is_none() {
+                        once = watch();
+                        if let Some(once) = &mut once {
+                            once.read().unwrap_or_else(|e| log::write(&format!("sound: {e}")));
+                        }
+                    }
+                    let found = apps.as_ref().or(once.as_ref());
+                    let volume = found.and_then(|apps| apps.turn(&programs, by));
+                    notifier.send(Event::AppVolume { app, volume });
+                    if apps.is_some() {
+                        show(&mut apps);
+                    }
+                    Ok(())
                 }
                 (Note::Ask(SoundRequest::AppMute(exe, on)), _) => apps
                     .as_ref()

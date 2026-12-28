@@ -3,12 +3,12 @@
 use bar_core::frame::Picture;
 use windows::Win32::Foundation::{LPARAM, SIZE, WPARAM};
 use windows::Win32::UI::Shell::{
-    IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_BIGGERSIZEOK, SIIGBF_ICONONLY,
-    SIIGBF_RESIZETOFIT,
+    IShellItemImageFactory, SHCreateItemFromParsingName, SHDefExtractIconW, SIIGBF_BIGGERSIZEOK,
+    SIIGBF_ICONONLY, SIIGBF_RESIZETOFIT,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GCLP_HICON, GetClassLongPtrW, HICON, ICON_BIG, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
-    WM_GETICON,
+    DestroyIcon, GCLP_HICON, GetClassLongPtrW, HICON, ICON_BIG, SMTO_ABORTIFHUNG,
+    SendMessageTimeoutW, WM_GETICON,
 };
 use windows::core::PCWSTR;
 
@@ -35,6 +35,30 @@ pub fn of_item(name: &str) -> Option<Picture> {
     // An old icon without a large version comes back tiny, in a corner or in the
     // middle of an empty square.
     if picture::filled_part(&large) < 0.45 { load(48).or(Some(large)) } else { Some(large) }
+}
+
+/// An icon the way windows and shortcuts name it: a file and a number behind the
+/// last comma. Without a number it is a shortcut, or the first icon in the file.
+pub fn of_place(place: &str) -> Option<Picture> {
+    if place.to_lowercase().ends_with(".lnk") {
+        return of_item(place);
+    }
+    let split = place.rsplit_once(',').and_then(|(f, n)| Some((f, n.trim().parse().ok()?)));
+    let (file, number) = split.unwrap_or((place, 0));
+    let file = wide(file.trim().trim_matches('"'));
+    let mut icon = HICON::default();
+    // SAFETY: the name ends with a zero, and `icon` is valid for writing. An icon
+    // that comes back is ours, is copied and then destroyed once.
+    unsafe {
+        let found = SHDefExtractIconW(PCWSTR(file.as_ptr()), number, 0, Some(&mut icon), None, 256);
+        // Success can also mean that there is no such icon.
+        if found.is_err() || icon.is_invalid() {
+            return None;
+        }
+        let copy = picture::from_icon(icon);
+        let _ = DestroyIcon(icon);
+        copy
+    }
 }
 
 /// A picture of a file's content if it has one, or its icon. At most `size`
@@ -74,4 +98,24 @@ pub fn of_window(window: isize) -> Option<Picture> {
         if answer == 0 { GetClassLongPtrW(window, GCLP_HICON) } else { answer }
     };
     (icon != 0).then(|| picture::from_icon(HICON(icon as *mut _)))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_is_a_file_and_a_number() {
+        let _com = crate::com::Com::start().unwrap();
+        let file = r"C:\Windows\System32\shell32.dll";
+        // By place, by number in the file, and the first one.
+        for place in
+            [format!("{file},3"), format!("{file},-4"), file.into(), format!("\"{file}\", 3")]
+        {
+            assert!(of_place(&place).is_some_and(|p| p.width >= 32), "{place}");
+        }
+        for place in [format!("{file},-31999"), r"C:\nothing here.ico,0".into(), String::new()] {
+            assert!(of_place(&place).is_none(), "{place}");
+        }
+    }
 }

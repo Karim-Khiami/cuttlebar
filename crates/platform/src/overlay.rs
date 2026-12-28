@@ -15,22 +15,22 @@ use windows::Win32::Graphics::Gdi::{
     CombineRgn, CreateRectRgn, DeleteObject, RGN_OR, ScreenToClient, SetWindowRgn,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+    GetCapture, ReleaseCapture, SetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW, HWND_TOPMOST,
     IDC_ARROW, IDC_IBEAM, LWA_ALPHA, LoadCursorW, MA_NOACTIVATE, SW_HIDE, SW_SHOWNA,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetCursor, SetLayeredWindowAttributes, SetPropW,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, WHEEL_DELTA, WINDOW_EX_STYLE, WM_DPICHANGED,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WNDPROC, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, WHEEL_DELTA, WINDOW_EX_STYLE, WM_CAPTURECHANGED,
+    WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEACTIVATE,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WNDPROC,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::{BOOL, PCWSTR, w};
 
 use crate::window::{class, push};
-use crate::{Result, log};
+use crate::{Result, drop, log};
 
 /// `WM_MOUSELEAVE` lives with the controls in the headers.
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
@@ -81,6 +81,7 @@ impl Overlay {
         // scaling in 64 bits.
         unsafe { SetWindowLongPtrW(input, GWLP_USERDATA, (number as isize) << 32 | dpi as isize) };
         OURS.with_borrow_mut(|ours| ours.push(input.0 as isize));
+        drop::listen(input);
         let mut overlay = Self { glass, input, shown: false, region: vec![PixelRect::default()] };
         overlay.set_input(&[]);
         Ok(overlay)
@@ -139,6 +140,7 @@ impl Drop for Overlay {
     fn drop(&mut self) {
         OURS.with_borrow_mut(|ours| ours.retain(|w| *w != self.input.0 as isize));
         INSIDE.set(false);
+        drop::stop(self.input);
         for window in [self.input, self.glass] {
             // SAFETY: the windows belong to this thread.
             let _ = unsafe { DestroyWindow(window) };
@@ -219,7 +221,12 @@ unsafe extern "system" fn procedure(
         }
         WM_MOUSELEAVE => {
             INSIDE.set(false);
-            push(Event::Gone);
+            // With a button down, the pointer may go anywhere and is still ours.
+            // `tell_when_it_leaves` asks again when that is over.
+            // SAFETY: only reads which of this thread's windows has the mouse.
+            if unsafe { GetCapture() } != window {
+                push(Event::Gone);
+            }
         }
         WM_LBUTTONDOWN => press(window, lparam, Left),
         WM_MBUTTONDOWN => press(window, lparam, Middle),
@@ -227,14 +234,18 @@ unsafe extern "system" fn procedure(
         WM_LBUTTONUP => release(window, lparam, Left),
         WM_MBUTTONUP => release(window, lparam, Middle),
         WM_RBUTTONUP => release(window, lparam, Right),
+        // The parameter is the window that has the mouse now.
+        WM_CAPTURECHANGED if lparam.0 != window.0 as isize => {
+            push(Event::MouseTaken);
+            tell_when_it_leaves(window);
+        }
         WM_MOUSEWHEEL => {
             // Unlike the others, this message has the place on the desktop.
             let (x, y) = (lparam.0 as i16, (lparam.0 >> 16) as i16);
             let mut place = POINT { x: x.into(), y: y.into() };
             // SAFETY: the window belongs to this thread, and `place` is ours.
             let _ = unsafe { ScreenToClient(window, &mut place) };
-            let (screen, dpi) = number(window);
-            let (x, y) = (to_dip(place.x, dpi), to_dip(place.y, dpi));
+            let (screen, x, y) = dips(window, place);
             let turns = f32::from((wparam.0 >> 16) as i16) / WHEEL_DELTA as f32;
             push(Event::Wheel { screen, x, y, turns });
         }
@@ -260,10 +271,11 @@ fn press(window: HWND, lparam: LPARAM, button: MouseButton) {
 }
 
 fn release(window: HWND, lparam: LPARAM, button: MouseButton) {
+    let (screen, x, y) = place(window, lparam);
+    // First, because `ReleaseCapture` tells this window about it.
+    push(Event::Released { screen, x, y, button });
     // SAFETY: gives up what `press` took.
     let _ = unsafe { ReleaseCapture() };
-    let (screen, x, y) = place(window, lparam);
-    push(Event::Released { screen, x, y, button });
     // It may have been let go outside, and nothing else would say so.
     tell_when_it_leaves(window);
 }
@@ -285,11 +297,15 @@ fn tell_when_it_leaves(window: HWND) {
 
 /// The monitor's number and the place in dips.
 fn place(window: HWND, lparam: LPARAM) -> (usize, f32, f32) {
-    let (screen, dpi) = number(window);
     // The low half is x and the high half is y, both with a sign.
-    let x = to_dip((lparam.0 & 0xFFFF) as i16 as i32, dpi);
-    let y = to_dip(((lparam.0 >> 16) & 0xFFFF) as i16 as i32, dpi);
-    (screen, x, y)
+    let half = |bits: isize| i32::from((bits & 0xFFFF) as i16);
+    dips(window, POINT { x: half(lparam.0), y: half(lparam.0 >> 16) })
+}
+
+/// The monitor's number, and a place in the window in dips.
+pub(crate) fn dips(window: HWND, place: POINT) -> (usize, f32, f32) {
+    let (screen, dpi) = number(window);
+    (screen, to_dip(place.x, dpi), to_dip(place.y, dpi))
 }
 
 /// The monitor's number and scaling.

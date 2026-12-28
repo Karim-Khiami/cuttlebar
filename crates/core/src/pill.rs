@@ -48,6 +48,13 @@ pub enum SoundRequest {
     /// For one app, by the path of its program.
     AppVolume(String, f32),
     AppMute(String, bool),
+    /// Louder or quieter by a part of the whole, for an app that can have several
+    /// programs. The answer is `Event::AppVolume`.
+    Turn {
+        app: u64,
+        programs: Vec<String>,
+        by: f32,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

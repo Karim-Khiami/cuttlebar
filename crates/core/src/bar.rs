@@ -53,12 +53,25 @@ pub struct BarContent<'a> {
     /// Takes the place of the pill's face for a moment.
     pub volume: Option<Volume>,
     pub status: Option<Status<'a>>,
-    /// The app's name appears above the icon under the pointer.
-    pub labels: bool,
+    /// What appears above the icon under the pointer.
+    pub label: Label,
     /// The strip at the top is on. The signs and the clock are up there then.
     pub top: bool,
     /// Name and title of the window in front.
     pub front: Option<(&'a str, &'a str)>,
+    /// The pointer holds this app's icon, with its middle here.
+    pub dragged: Option<(u64, f32)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Label {
+    Nothing,
+    #[default]
+    Name,
+    /// The volume of this app alone. `None` if it has no sound.
+    Volume(Option<Volume>),
+    /// Files are being carried over it.
+    OpenWith,
 }
 
 /// The small signs next to the clock.
@@ -131,10 +144,12 @@ pub const STRIP: f32 = 34.0;
 const STRIP_EDGE: f32 = 4.0;
 
 const LABEL_SIZE: f32 = 12.5;
+/// Width of the line that shows an app's volume.
+const METER: f32 = 84.0;
 
 /// An icon slot, which is wider when it also has a name.
 fn slot_width(app: &App, active: isize, style: &Style, measure: &dyn Measure) -> f32 {
-    if style.mark != Mark::Name || !is_active(app, active) {
+    if style.mark != Mark::Name || !app.is_active(active) {
         return style.slot;
     }
     let text = measure.width(&app.name, style.text, true).min(style.slot * 4.0);
@@ -186,10 +201,6 @@ fn spread(parts: &[(Island, f32)], style: &Style, area: Area, total: f32) -> Vec
         places.push(if *island == Island::Pill { pill_at } else { right - width }.round());
     }
     places
-}
-
-fn is_active(app: &App, active: isize) -> bool {
-    app.windows.iter().any(|w| w.handle == active && !w.minimized)
 }
 
 fn clock_width(clock: &ClockText, style: &Style, measure: &dyn Measure) -> f32 {
@@ -402,6 +413,13 @@ impl Bar {
         NodeId::of(("icon", app))
     }
 
+    /// Everything that jumps when the app starts.
+    pub fn icon_ids(app: &App) -> Vec<NodeId> {
+        let small = app.inside.iter().flat_map(|inside| 0..inside.images.len());
+        let small = small.map(|index| NodeId::of(("small icon", app.id, index)));
+        [Self::icon_id(app.id)].into_iter().chain(small).collect()
+    }
+
     /// Relative size of an app's icon: 1 at rest.
     fn scale_of(&self, app: u64, pointer: Pointer) -> f32 {
         let position = |t: Target| self.slots.iter().position(|(slot, _)| *slot == t);
@@ -426,8 +444,18 @@ impl Bar {
         out: &mut Vec<Node>,
     ) {
         let style = &self.style;
+        // Moves something with the icon that the pointer holds.
+        let held = |app: u64, rect: DipRect| match content.dragged {
+            Some((id, x)) if id == app => DipRect { x: x - rect.width / 2.0, ..rect },
+            _ => rect,
+        };
+        let is_held = |app: u64| content.dragged.is_some_and(|(id, _)| id == app);
         for (island, rect) in &self.islands {
             if style.form == Form::Free && *island == Island::Apps {
+                continue;
+            }
+            // Its own glass moves with it, and is painted last.
+            if matches!(island, Island::App(app) if is_held(*app)) {
                 continue;
             }
             // From edge to edge there are no corners.
@@ -440,10 +468,26 @@ impl Bar {
             let line = Content::Fill { radius: 0.75, color };
             out.push(Node::new(NodeId::of(("divider", index)), *rect, line));
         }
-        for app in content.apps {
+        for app in content.apps.iter().filter(|a| !is_held(a.id)) {
             if let Some(slot) = self.own(Target::App(app.id)) {
-                self.app_nodes(app, slot, content.active, palette, pointer, out);
+                self.app_nodes(app, slot, content.active, palette, pointer, measure, out);
             }
+        }
+        if let Some(app) = content.apps.iter().find(|a| is_held(a.id))
+            && let Some(slot) = self.own(Target::App(app.id))
+        {
+            let from = out.len();
+            for (island, rect) in &self.islands {
+                if *island == Island::App(app.id) {
+                    let glass = Content::Glass(glass(palette, style.tint, style.radius));
+                    let id = NodeId::of(("island", island));
+                    out.push(Node::new(id, held(app.id, *rect), glass));
+                }
+            }
+            let slot = held(app.id, slot);
+            self.app_nodes(app, slot, content.active, palette, pointer, measure, out);
+            // It keeps up with the pointer. The others slide aside.
+            out[from..].iter_mut().for_each(|node| node.still = true);
         }
         if let Some(rect) = self.own(Target::Start) {
             start_nodes(rect, style.sign, palette, pointer, out);
@@ -477,14 +521,25 @@ impl Bar {
         if let Some(rect) = self.own(Target::Window) {
             window_nodes(rect, content, style, palette, pointer, measure, out);
         }
-        if let Some(over @ Target::App(id)) = pointer.over.filter(|_| content.labels)
+        if let Some(over @ Target::App(id)) = pointer.over
             && let Some(app) = content.apps.iter().find(|a| a.id == id)
             && let Some(slot) = self.own(over)
         {
-            self.label_nodes(&app.name, slot, palette, measure, out);
+            let (text, volume) = match content.label {
+                Label::Nothing => return,
+                Label::Name => (app.name.clone(), None),
+                Label::OpenWith if app.can_open_files() => {
+                    (format!("Open with {}", app.name), None)
+                }
+                Label::OpenWith => (app.name.clone(), None),
+                Label::Volume(None) => (format!("{} has no sound", app.name), None),
+                Label::Volume(volume) => (app.name.clone(), volume),
+            };
+            self.label_nodes(&text, volume, slot, palette, measure, out);
         }
     }
 
+    #[expect(clippy::too_many_arguments, reason = "the same ones as in `nodes`")]
     fn app_nodes(
         &self,
         app: &App,
@@ -492,10 +547,11 @@ impl Bar {
         active: isize,
         palette: &Palette,
         pointer: Pointer,
+        measure: &dyn Measure,
         out: &mut Vec<Node>,
     ) {
         let style = &self.style;
-        let (open, active) = (!app.windows.is_empty(), is_active(app, active));
+        let (open, active) = (app.is_open(), app.is_active(active));
         let icon_slot = DipRect { width: style.slot, ..slot };
         let middle = slot.y + slot.height / 2.0;
         let mark_id = NodeId::of(("mark", app.id));
@@ -602,7 +658,9 @@ impl Bar {
             }
         }
         let scale = self.scale_of(app.id, pointer);
+        let grown = icon.centered(icon.width * scale, icon.height * scale);
         match app.image {
+            _ if app.is_folder() => self.folder_nodes(app, grown, palette, out),
             Some(image) => {
                 let node = Node::new(Self::icon_id(app.id), icon, Content::Image(image));
                 out.push(Node { scale, ..node });
@@ -617,6 +675,35 @@ impl Bar {
                 let text = self.text(id, icon, &letter, size, true, Align::Center, palette.text);
                 out.push(Node { scale, ..text });
             }
+        }
+        for (part, rect, content) in badge(app.unread, grown, palette, measure) {
+            out.push(Node::new(NodeId::of(("badge", app.id, part)), rect, content));
+        }
+    }
+
+    /// A tile with the first icons of the folder on it.
+    fn folder_nodes(&self, app: &App, tile: DipRect, palette: &Palette, out: &mut Vec<Node>) {
+        let radius = tile.width * 0.26;
+        if self.style.form == Form::Free {
+            let glass = Content::Glass(glass(palette, self.style.tint, radius));
+            out.push(Node::new(NodeId::of(("folder glass", app.id)), tile, glass));
+        }
+        let back = Content::Fill { radius, color: palette.text.alpha(0.13) };
+        out.push(Node::new(Self::icon_id(app.id), tile, back));
+        let images = app.inside.as_ref().map_or(&[][..], |inside| &inside.images);
+        let (size, step) = (tile.width * 0.36, tile.width * 0.42);
+        // Up to two of them are in the middle.
+        let edge = |count: usize| (tile.width - size - (count as f32 - 1.0) * step) / 2.0;
+        let (left, top) = (edge(images.len().min(2)), edge(images.len().div_ceil(2)));
+        for (index, image) in images.iter().enumerate() {
+            let (column, row) = ((index % 2) as f32, (index / 2) as f32);
+            let (x, y) = (tile.x + left + column * step, tile.y + top + row * step);
+            let content = match image {
+                Some(image) => Content::Image(*image),
+                None => Content::Fill { radius: size * 0.24, color: palette.text.alpha(0.2) },
+            };
+            let id = NodeId::of(("small icon", app.id, index));
+            out.push(Node::new(id, DipRect::new(x, y, size, size), content));
         }
     }
 
@@ -703,24 +790,39 @@ impl Bar {
         }
     }
 
-    /// The app's name above its icon.
+    /// A line of text above an icon, and a volume next to it.
     fn label_nodes(
         &self,
         name: &str,
+        volume: Option<Volume>,
         slot: DipRect,
         palette: &Palette,
         measure: &dyn Measure,
         out: &mut Vec<Node>,
     ) {
         let height = 28.0;
-        let width = (measure.width(name, LABEL_SIZE, false) + 24.0).min(320.0).ceil();
+        let meter = if volume.is_some() { METER + 52.0 } else { 0.0 };
+        let text = (measure.width(name, LABEL_SIZE, false) + 24.0).min(320.0 - meter).ceil();
+        let width = text + meter;
         let x = (slot.x + (self.style.slot - width) / 2.0)
             .clamp(self.area.left + 4.0, (self.area.right - width - 4.0).max(self.area.left + 4.0));
         let rect = DipRect::new(x.round(), slot.y - height - 12.0, width, height);
         out.push(Node::new(NodeId::of("label"), rect, Content::Glass(glass(palette, 0.86, 10.0))));
         let size = LABEL_SIZE - self.style.text;
         let id = NodeId::of("label text");
-        out.push(self.text(id, rect, name, size, false, Align::Center, palette.text));
+        let place = DipRect { width: text, ..rect };
+        out.push(self.text(id, place, name, size, false, Align::Center, palette.text));
+        let Some(volume) = volume else { return };
+        let level = if volume.muted { 0.0 } else { volume.level.clamp(0.0, 1.0) };
+        let line = DipRect { x: rect.x + text, width: METER, ..rect }.centered(METER, 5.0);
+        let back = Content::Fill { radius: 2.5, color: palette.text.alpha(0.18) };
+        out.push(Node::new(NodeId::of("label line"), line, back));
+        let done = DipRect { width: (METER * level).max(5.0), ..line };
+        let fill = Content::Fill { radius: 2.5, color: palette.accent };
+        out.push(Node::new(NodeId::of("label level"), done, fill));
+        let place = DipRect { x: rect.x + text + METER, width: 52.0 - 12.0, ..rect };
+        let (id, percent) = (NodeId::of("label percent"), format!("{:.0}%", level * 100.0));
+        out.push(self.text(id, place, &percent, size, true, Align::Right, palette.text));
     }
 
     /// `larger` is added to the style's text size.
@@ -738,6 +840,33 @@ impl Bar {
         let size = self.style.text + larger;
         Node::new(id, rect, Content::Text { text: text.into(), size, bold, align, color })
     }
+}
+
+/// The number of messages, on the upper right corner of an icon.
+pub fn badge(
+    count: u32,
+    icon: DipRect,
+    palette: &Palette,
+    measure: &dyn Measure,
+) -> Vec<(&'static str, DipRect, Content)> {
+    if count == 0 {
+        return vec![];
+    }
+    let text = if count > 99 { "99+".into() } else { count.to_string() };
+    let height = (icon.width * 0.44).max(13.0).round();
+    let size = height * 0.66;
+    let width = (measure.width(&text, size, true) + height * 0.5).ceil().max(height);
+    let right = icon.x + icon.width + height * 0.3;
+    let rect = DipRect::new(right - width, icon.y - height * 0.26, width, height);
+    // Keeps it apart from an icon of the same color.
+    let edge = rect.centered(width + 3.0, height + 3.0);
+    let round = |rect: DipRect, color| Content::Fill { radius: rect.height / 2.0, color };
+    let (bold, align, color) = (true, Align::Center, palette.on_accent);
+    vec![
+        ("edge", edge, round(edge, palette.base.alpha(0.9))),
+        ("back", rect, round(rect, palette.accent)),
+        ("number", rect, Content::Text { text, size, bold, align, color }),
+    ]
 }
 
 pub fn glass(palette: &Palette, tint: f32, radius: f32) -> Glass {
@@ -855,8 +984,8 @@ mod tests {
             .map(|n| Pin {
                 name: format!("App {n}"),
                 open: exe(n),
-                app_id: None,
                 exe: Some(exe(n)),
+                ..Pin::default()
             })
             .collect();
         let windows = (0..open)
@@ -864,6 +993,7 @@ mod tests {
                 handle: n as isize + 1,
                 title: "t".into(),
                 app_id: None,
+                relaunch: None,
                 // The first pin is open, the others aren't.
                 exe: if n == 0 { exe(0) } else { exe(n + 100) },
                 minimized: false,
@@ -885,9 +1015,10 @@ mod tests {
             pill: Some(&Face::Done),
             volume: None,
             status: None,
-            labels: true,
+            label: Label::Name,
             top: false,
             front: None,
+            dragged: None,
         }
     }
 

@@ -6,14 +6,18 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::apps::{App, Apps, ClickAction, Pin, WindowInfo, click};
-use crate::bar::{Area, Bar, BarContent, ClockText, Pointer, STRIP, Status, Target, glass};
+use crate::apps::{
+    App, Apps, ClickAction, Launch, Pin, WindowInfo, click, move_pin, replace_pin, unpin,
+    unwrap_pin, wrap_pin,
+};
+use crate::bar::{Area, Bar, BarContent, ClockText, Label, Pointer, STRIP, Status, Target, glass};
 use crate::canvas::{Hit, Live};
 use crate::cli::Mode;
 use crate::clips::Clips;
 use crate::color::{Color, Palette};
 use crate::day::Day;
 use crate::desk::Desk;
+use crate::field::Field;
 use crate::frame::{Content, Frame, ImageId, Measure, Node, NodeId, Picture};
 use crate::glyph::Glyph;
 use crate::keyboard::{Key, Taken};
@@ -21,8 +25,8 @@ use crate::layout::{DipRect, PixelRect, to_dip, to_pixels};
 use crate::note::Note;
 use crate::options::Options;
 use crate::panel::{
-    Action, Anchor, Button, Menu, Prompt, Question, RecentFile, Row, app_menu, bar_menu,
-    window_menu,
+    Action, Anchor, Around, Button, Menu, Prompt, Question, RecentFile, Row, app_menu, bar_menu,
+    folder_menu, window_menu,
 };
 use crate::pill::{Face, MediaRequest, Pill, Song, SoundRequest, Volume};
 use crate::quick::{Fact, Pictures, Quick, SystemRequest};
@@ -86,6 +90,9 @@ pub enum Event {
     },
     /// It left the bar.
     Gone,
+    /// Another window took the mouse while a button was down, so nobody will hear
+    /// when it is let go.
+    MouseTaken,
     Pressed {
         screen: usize,
         x: f32,
@@ -155,6 +162,27 @@ pub enum Event {
     Overview,
     /// The time from `Command::Wait` is over.
     Waited,
+    /// The answer to `SoundRequest::Turn`. `None` if the app has no sound.
+    AppVolume {
+        app: u64,
+        volume: Option<Volume>,
+    },
+    /// Somebody carries something over the bar with the mouse, from another
+    /// program.
+    Carried {
+        screen: usize,
+        x: f32,
+        y: f32,
+    },
+    /// It was carried away again.
+    CarriedAway,
+    /// Files were let go here.
+    Dropped {
+        screen: usize,
+        x: f32,
+        y: f32,
+        files: Vec<String>,
+    },
     /// The system told us something about itself.
     Fact(Fact),
     /// The settings file was read again.
@@ -202,11 +230,13 @@ pub enum Event {
 pub enum Request {
     Start {
         app: Option<u64>,
-        target: String,
+        target: Launch,
     },
     /// Open a text file in Notepad.
     Edit(String),
     Focus(isize),
+    /// Bring it above the others, while the mouse belongs to another program.
+    Raise(isize),
     Minimize(isize),
     Maximize(isize),
     Restore(isize),
@@ -217,6 +247,8 @@ pub enum Request {
     Load {
         app: u64,
         target: Option<String>,
+        /// The picture that the app or the user has chosen for it.
+        icon: Option<String>,
         app_id: Option<String>,
         window: isize,
         size: u32,
@@ -239,7 +271,7 @@ pub enum Request {
     /// Open the folder of a file and select it there.
     Show(String),
     /// Start it as administrator. Windows asks the user.
-    Elevate(String),
+    Elevate(Launch),
     /// The window of Windows with everything about a file.
     Properties(String),
 }
@@ -300,6 +332,8 @@ pub enum Command {
     Copy(String),
     /// The pointer is over text that can be edited, or not any more.
     Beam(bool),
+    /// Files can be let go where the pointer is.
+    Catches(bool),
     SaveUsage(String),
     SaveNote(String),
     /// Where each window goes when it is minimized.
@@ -389,6 +423,22 @@ const COUNTS_ONCE: u64 = 60_000;
 /// How often an icon hops while its app takes long to open a window.
 const MOST_HOPS: u32 = 12;
 
+/// An icon that the pointer pulls along the bar.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Drag {
+    screen: usize,
+    app: u64,
+    /// From the pointer to the middle of the icon.
+    grip: f32,
+    /// The middle of the icon.
+    x: f32,
+    /// The order of the pins has changed.
+    changed: bool,
+}
+
+/// An icon that is pulled less far than this was only clicked.
+const DRAG_AFTER: f32 = 7.0;
+
 pub struct State {
     mode: Mode,
     can_undo: bool,
@@ -409,6 +459,22 @@ pub struct State {
     /// Where it was last, on its monitor.
     pointer_at: (f32, f32),
     pressed: Option<(usize, Target, MouseButton)>,
+    /// Where that was.
+    pressed_at: f32,
+    drag: Option<Drag>,
+    /// Something from another program is over the bar.
+    carried: bool,
+    /// What the shell was told about that.
+    catches: bool,
+    /// The app whose volume was changed with the wheel. Until the pointer goes
+    /// somewhere else, it is shown there.
+    loud: Option<(u64, Option<Volume>)>,
+    /// The new name of the folder whose panel is open.
+    naming: Option<Field>,
+    /// Notifications that don't count as unread any more.
+    read: Vec<u32>,
+    /// The first list has come. What was in it is old.
+    knows_news: bool,
     /// How often the button went down at one place, and when and where that was.
     clicks: (u32, u64, (f32, f32)),
     menu: Option<OpenMenu>,
@@ -478,6 +544,14 @@ impl State {
             pointer: None,
             pointer_at: (0.0, 0.0),
             pressed: None,
+            pressed_at: 0.0,
+            drag: None,
+            carried: false,
+            catches: false,
+            loud: None,
+            naming: None,
+            read: Vec::new(),
+            knows_news: false,
             clicks: (0, 0, (0.0, 0.0)),
             menu: None,
             pill: Pill::default(),
@@ -800,7 +874,9 @@ impl State {
         let Some((place, bar)) = screen.filter(|_| self.settings.to_icon) else { return vec![] };
         let mut places = Vec::new();
         for app in &self.apps.list {
-            let Some(r) = bar.rect_of(Target::App(app.id)) else { continue };
+            // What is in a folder goes there.
+            let place_of = Target::App(self.apps.place_of(app.id));
+            let Some(r) = bar.rect_of(place_of) else { continue };
             let pixels = |dips| to_pixels(dips, place.dpi);
             let rect = PixelRect {
                 x: place.whole.x + pixels(r.x),
@@ -857,7 +933,7 @@ impl State {
         BarContent {
             top,
             front: front.map(|(app, window)| (app.name.as_str(), window.title.as_str())),
-            apps: &self.apps.list,
+            apps: self.apps.on_bar(),
             active: self.front.window,
             clock: &self.clock,
             start: self.settings.start_button,
@@ -868,8 +944,43 @@ impl State {
                 battery: self.quick.battery,
                 news: self.day.has_new() && !self.quick.quiet,
             }),
-            labels: !matches!(self.open_kind(), Some(Kind::Preview(_))),
+            label: self.label(),
+            dragged: self.drag.map(|drag| (drag.app, drag.x)),
         }
+    }
+
+    fn label(&self) -> Label {
+        let over = self.pointer.and_then(|(_, pointer)| pointer.over);
+        match (self.open_kind(), self.loud) {
+            _ if self.drag.is_some() => Label::Nothing,
+            (_, Some((app, volume))) if over == Some(Target::App(app)) => Label::Volume(volume),
+            (Some(Kind::Preview(_)), _) => Label::Nothing,
+            // The panel of the folder has its name.
+            (Some(Kind::Folder(app) | Kind::Rename(app)), _) if over == Some(Target::App(app)) => {
+                Label::Nothing
+            }
+            _ if self.carried => Label::OpenWith,
+            _ => Label::Name,
+        }
+    }
+
+    /// Counts the messages of each app: what its windows say in their titles, or
+    /// how many notifications came since it was in front, if that is more.
+    fn count_unread(&mut self) {
+        let news = self.day.list();
+        for app in &mut self.apps.list {
+            let own = news.iter().filter(|n| app.is_told_by(n)).map(|n| n.id);
+            if app.is_active(self.front.window) {
+                self.read.extend(own.clone());
+            }
+            let new = own.filter(|id| !self.read.contains(id)).count() as u32;
+            let counts = self.settings.badges && !app.is_folder();
+            app.unread = if counts { app.unread_in_titles().max(new) } else { 0 };
+        }
+        self.read.retain(|id| news.iter().any(|n| n.id == *id));
+        self.read.sort_unstable();
+        self.read.dedup();
+        self.apps.look_into_folders(self.front.window);
     }
 
     /// `None` on the desktop, and for windows that don't belong on a taskbar.
@@ -906,6 +1017,7 @@ impl State {
     }
 
     fn set_screens(&mut self, screens: Vec<Screen>) {
+        self.count_unread();
         self.face = self.pill.face(self.now);
         let layout = |s: Screen| {
             let content = self.content(self.has_strip(&s));
@@ -942,6 +1054,11 @@ impl State {
         commands.extend(self.come_back());
         commands.extend(self.watch_rest());
         commands.extend(self.look_after_text());
+        let opens = |a: &App| self.carried && a.can_open_files() && self.is_over(a.id);
+        let catches = self.apps.list.iter().any(opens);
+        if replace(&mut self.catches, catches) {
+            commands.push(Command::Catches(catches));
+        }
         let pill = self.open_kind() == Some(Kind::Pill);
         let ticks = self.is_on_trial() || self.pill.ticks(pill) || self.shows_load();
         let ticks = ticks || self.note.is_unsaved();
@@ -978,11 +1095,51 @@ impl State {
             Event::Moved { screen, x, y } => self.moved(screen, x, y),
             Event::Gone => {
                 self.pressed = None;
+                (self.loud, self.clicked) = (None, None);
+                let mut commands = self.let_go();
                 let over_menu = self.menu.as_mut().and_then(|m| m.over.take()).is_some();
                 let over_button = self.prompt.as_mut().and_then(|(_, over)| over.take()).is_some();
                 let over_panel = self.panel.as_mut().and_then(|p| p.touch.over.take()).is_some();
                 let over_bar = self.pointer.take().is_some();
-                redraw_if(over_menu || over_button || over_panel || over_bar)
+                commands.extend(redraw_if(over_menu || over_button || over_panel || over_bar));
+                commands
+            }
+            Event::Carried { screen, x, y } => {
+                let begins = replace(&mut self.carried, true);
+                if begins {
+                    // An earlier click on the icon has nothing to do with this.
+                    self.clicked = None;
+                }
+                let mut commands = redraw_if(begins);
+                commands.extend(self.moved(screen, x, y));
+                commands
+            }
+            Event::CarriedAway => self.put_down(),
+            Event::Dropped { screen, x, y, files } => {
+                let mut commands = self.moved(screen, x, y);
+                let in_folder = self.panel.as_ref().and_then(|p| p.touch.over.clone());
+                let app = match (self.target_at(screen, x, y), in_folder) {
+                    (_, Some(Hit::App(app))) | (Some(Target::App(app)), _) => Some(app),
+                    _ => None,
+                };
+                let launch = app.and_then(|app| self.apps.get(app)?.open_with(&files));
+                if let (Some(app), Some(launch)) = (app, launch) {
+                    commands.extend(self.start_with(app, launch));
+                }
+                commands.extend(self.put_down());
+                commands
+            }
+            Event::AppVolume { app, volume } => {
+                // The pointer may be somewhere else by now.
+                if !self.is_over(app) {
+                    return vec![];
+                }
+                self.loud = Some((app, volume));
+                vec![Command::Redraw]
+            }
+            Event::MouseTaken => {
+                self.pressed = None;
+                self.let_go()
             }
             Event::Pressed { screen, x, y, button } => self.press(screen, x, y, button),
             Event::Released { screen, x, y, button } => self.release(screen, x, y, button),
@@ -1112,11 +1269,11 @@ impl State {
             Event::ClipsKey if self.open_kind() == Some(Kind::Clips) => self.close_panel(),
             Event::ClipsKey => self.open_on_main(Kind::Clips),
             Event::Number { place, new } => {
-                let app = self.apps.list.get(place).map(|a| a.id);
+                let app = self.apps.on_bar().get(place).map(|a| a.id);
                 let mut commands = self.close_all();
                 commands.extend(match app {
                     Some(app) if new => self.start(app),
-                    Some(app) => self.click(app),
+                    Some(app) => self.click(app, None),
                     None => vec![],
                 });
                 commands
@@ -1194,13 +1351,94 @@ impl State {
         if let Some(open) = self.menu.as_mut().filter(|m| m.screen == screen) {
             changed |= replace(&mut open.over, open.menu.row_at(x, y));
         }
-        let over = self.target_at(screen, x, y);
+        changed |= self.pull(screen, x);
+        // The icon is under the pointer the whole time, also between two places.
+        let over = match self.drag {
+            Some(drag) => Some(Target::App(drag.app)),
+            None => self.target_at(screen, x, y),
+        };
         self.clicked = self.clicked.filter(|app| over == Some(Target::App(*app)));
-        let pressed = matches!(self.pressed, Some((on, t, _)) if on == screen && Some(t) == over);
+        let pressed = self.drag.is_none()
+            && matches!(self.pressed, Some((on, t, _)) if on == screen && Some(t) == over);
         let pointer = Some((screen, Pointer { over, pressed }));
         // Under an open menu the bar doesn't react, so nothing has to be drawn.
         changed |= replace(&mut self.pointer, pointer) && self.menu.is_none();
+        let loud = self.loud.filter(|(app, _)| self.is_over(*app));
+        changed |= replace(&mut self.loud, loud);
         commands.extend(redraw_if(changed));
+        commands
+    }
+
+    /// Pulls the icon under the pointer along, once it is clear that this isn't a
+    /// click. True if there is something new to draw.
+    fn pull(&mut self, screen: usize, x: f32) -> bool {
+        if self.drag.is_none() {
+            let Some((on, Target::App(app), MouseButton::Left)) = self.pressed else {
+                return false;
+            };
+            let place = self.screens.get(on).and_then(|(_, bar)| bar.rect_of(Target::App(app)));
+            let far = (x - self.pressed_at).abs() >= DRAG_AFTER;
+            let Some(place) = place.filter(|_| on == screen && far) else { return false };
+            let grip = place.x + place.width / 2.0 - self.pressed_at;
+            self.drag = Some(Drag { screen, app, grip, x: x + grip, changed: false });
+        }
+        let Some(mut drag) = self.drag.filter(|d| d.screen == screen) else { return false };
+        // Another icon makes room when the edge of this one passes its middle. Back
+        // and forth have the same limit, so the two can't swap without an end.
+        while let Some((here, group)) = self.apps.neighbors(drag.app) {
+            let Some((_, bar)) = self.screens.get(screen) else { break };
+            let place = |index: usize| bar.rect_of(Target::App(self.apps.list[index].id));
+            let (Some(first), Some(last)) = (place(group.start), place(group.end - 1)) else {
+                break;
+            };
+            let Some(own) = place(here) else { break };
+            let half = own.width / 2.0;
+            // Not `clamp`: with one icon, rounding can put the ends the wrong way round.
+            drag.x = (x + drag.grip).min(last.x + last.width - half).max(first.x + half);
+            let middle = |index: usize| place(index).map(|r| r.x + r.width / 2.0);
+            let left = here.checked_sub(1).filter(|i| group.contains(i));
+            let right = Some(here + 1).filter(|i| group.contains(i));
+            let next = left
+                .filter(|i| middle(*i).is_some_and(|m| drag.x - half < m))
+                .or(right.filter(|i| middle(*i).is_some_and(|m| drag.x + half > m)));
+            let Some(next) = next else { break };
+            // The pins are the first apps, in the same order.
+            if self.apps.list[here].pin.is_some() {
+                self.pins.swap(here, next);
+                drag.changed = true;
+            }
+            self.apps.list.swap(here, next);
+            self.arrange();
+        }
+        self.drag = Some(drag);
+        true
+    }
+
+    /// The icon stays where it is now.
+    fn let_go(&mut self) -> Vec<Command> {
+        match self.drag.take() {
+            Some(Drag { changed: true, .. }) => {
+                vec![Command::SavePins(self.pins.clone()), Command::Redraw]
+            }
+            Some(_) => vec![Command::Redraw],
+            None => vec![],
+        }
+    }
+
+    /// The pointer is over this app's icon, on the bar or in a folder.
+    fn is_over(&self, app: u64) -> bool {
+        let on_bar = self.pointer.and_then(|(_, pointer)| pointer.over);
+        let in_folder = self.panel.as_ref().and_then(|p| p.touch.over.as_ref());
+        on_bar == Some(Target::App(app)) || in_folder == Some(&Hit::App(app))
+    }
+
+    /// Nothing is carried over the bar any more.
+    fn put_down(&mut self) -> Vec<Command> {
+        self.carried = false;
+        self.pointer = None;
+        // Only this opened it.
+        let mut commands = self.close_all();
+        commands.push(Command::Redraw);
         commands
     }
 
@@ -1225,6 +1463,9 @@ impl State {
     }
 
     fn press(&mut self, screen: usize, x: f32, y: f32, button: MouseButton) -> Vec<Command> {
+        if self.drag.is_some() {
+            return vec![]; // Another button, while an icon is being pulled.
+        }
         self.moved(screen, x, y);
         let on_menu =
             self.menu.as_ref().is_some_and(|m| m.screen == screen && m.menu.rect.contains(x, y));
@@ -1271,6 +1512,7 @@ impl State {
                 self.clicked = Some(app);
             }
             self.pressed = (!closes).then_some((screen, target, button));
+            self.pressed_at = x;
         }
         if let Some((_, pointer)) = &mut self.pointer {
             pointer.pressed = self.pressed.is_some() && button == MouseButton::Left;
@@ -1280,6 +1522,15 @@ impl State {
     }
 
     fn release(&mut self, screen: usize, x: f32, y: f32, button: MouseButton) -> Vec<Command> {
+        if self.drag.is_some() {
+            if button != MouseButton::Left {
+                return vec![];
+            }
+            self.pressed = None;
+            let mut commands = self.let_go();
+            commands.extend(self.moved(screen, x, y));
+            return commands;
+        }
         if button == MouseButton::Left {
             if let Some(answer) = self.prompt_on(screen).and_then(|p| p.button_at(x, y)) {
                 return self.answer(answer);
@@ -1317,6 +1568,14 @@ impl State {
         {
             return self.open_entry_menu(index, x, y);
         }
+        if button == MouseButton::Right
+            && let Some(Hit::App(app)) = self.panel_on(screen).and_then(|c| c.hit_at(x, y).cloned())
+        {
+            // The menu takes the place of the folder.
+            let mut commands = self.close_all();
+            commands.extend(self.open_menu(screen, Target::App(app), x, y));
+            return commands;
+        }
         let pressed = self.pressed.take();
         if let Some((_, pointer)) = &mut self.pointer {
             pointer.pressed = false;
@@ -1328,7 +1587,7 @@ impl State {
             && (on, target, with) == (screen, over, button)
         {
             commands.extend(match (button, target) {
-                (MouseButton::Left, Target::App(app)) => self.click(app),
+                (MouseButton::Left, Target::App(app)) => self.click(app, Some(screen)),
                 (MouseButton::Middle, Target::App(app)) => self.start(app),
                 (MouseButton::Left, Target::Pill) if self.pill.quiet() => self.redraw(),
                 (MouseButton::Left, Target::Pill) => self.open_panel(screen, Kind::Pill),
@@ -1370,8 +1629,16 @@ impl State {
         commands
     }
 
-    fn click(&mut self, app: u64) -> Vec<Command> {
+    /// Without a `screen`, a key was pressed.
+    fn click(&mut self, app: u64, screen: Option<usize>) -> Vec<Command> {
         let Some(found) = self.apps.get(app) else { return vec![] };
+        if found.is_folder() {
+            let kind = Kind::Folder(app);
+            return match screen {
+                Some(screen) => self.open_panel(screen, kind),
+                None => self.open_on_main(kind),
+            };
+        }
         match click(found, self.front.window) {
             ClickAction::Start(_) => self.start(app),
             ClickAction::Focus(window) => vec![Command::Ask(Request::Focus(window))],
@@ -1381,18 +1648,27 @@ impl State {
     }
 
     fn start(&mut self, app: u64) -> Vec<Command> {
+        let target = self.apps.get(app).and_then(App::target);
+        target.map(|target| self.start_with(app, target)).unwrap_or_default()
+    }
+
+    /// Opens a window of this app in another way than usual.
+    fn start_with(&mut self, app: u64, target: Launch) -> Vec<Command> {
         let Some(found) = self.apps.get(app) else { return vec![] };
-        let Some(target) = found.target() else { return vec![] };
         let windows = found.windows.len();
         self.starting.retain(|s| s.app != app);
         self.starting.push(Starting { app, windows, hops: MOST_HOPS });
-        let mut commands = vec![
-            Command::Ask(Request::Start { app: Some(app), target }),
-            Command::Hop(Bar::icon_id(app)),
-            Command::Beat(true),
-        ];
+        let mut commands = vec![Command::Ask(Request::Start { app: Some(app), target })];
+        commands.extend(self.hop(app));
+        commands.push(Command::Beat(true));
         commands.extend(self.count(app, true));
         commands
+    }
+
+    /// The icon of the app jumps, or the folder that it is in.
+    fn hop(&self, app: u64) -> Vec<Command> {
+        let shown = self.apps.get(self.apps.place_of(app));
+        shown.map(|a| Bar::icon_ids(a).into_iter().map(Command::Hop).collect()).unwrap_or_default()
     }
 
     /// Counts that an app was used, for the row at the top of Start. One that the
@@ -1443,8 +1719,7 @@ impl State {
             s.hops -= 1;
             s.hops > 0
         });
-        let mut commands: Vec<_> =
-            self.starting.iter().map(|s| Command::Hop(Bar::icon_id(s.app))).collect();
+        let mut commands: Vec<_> = self.starting.iter().flat_map(|s| self.hop(s.app)).collect();
         commands.extend(self.stop_beat());
         commands
     }
@@ -1456,8 +1731,14 @@ impl State {
     fn act(&mut self, action: Action, screen: usize) -> Vec<Command> {
         match action {
             Action::Focus(window) => vec![Command::Ask(Request::Focus(window))],
-            Action::OpenFile(target) => vec![Command::Ask(Request::Start { app: None, target })],
+            Action::OpenFile(file) => {
+                vec![Command::Ask(Request::Start { app: None, target: file.into() })]
+            }
             Action::Start(app) => self.start(app),
+            Action::Private(app) => {
+                let target = self.apps.get(app).and_then(App::private_window);
+                target.map(|target| self.start_with(app, target)).unwrap_or_default()
+            }
             Action::Admin(app) => {
                 let Some(target) = self.apps.get(app).and_then(|a| a.target()) else {
                     return vec![];
@@ -1478,9 +1759,47 @@ impl State {
                 self.pins.push(pin);
                 self.pins_changed()
             }
+            Action::KeepProfile(app) => {
+                let found =
+                    self.apps.get(app).and_then(|a| Some((a.pin.clone()?, a.pin_with_profile()?)));
+                let Some((old, new)) = found else { return vec![] };
+                replace_pin(&mut self.pins, &old, &new);
+                // It has another picture now.
+                self.apps.list.iter_mut().filter(|a| a.id == app).for_each(|a| a.asked = false);
+                self.pins_changed()
+            }
             Action::Unpin(app) => {
-                let pin = self.apps.get(app).and_then(|a| a.pin.clone());
-                self.pins.retain(|p| Some(p) != pin.as_ref());
+                let Some(pin) = self.pin_of(app) else { return vec![] };
+                unpin(&mut self.pins, |p| *p == pin);
+                self.pins_changed()
+            }
+            Action::OpenFolder(folder) => self.open_panel(screen, Kind::Folder(folder)),
+            Action::RenameFolder(folder) => self.open_panel(screen, Kind::Rename(folder)),
+            Action::NewFolder(app) => {
+                let Some(pin) = self.pin_of(app) else { return vec![] };
+                wrap_pin(&mut self.pins, &pin);
+                let mut commands = self.pins_changed();
+                // A folder needs a name, so the field for it is open already.
+                if let Some(folder) = self.apps.get(app).and_then(|a| a.folder) {
+                    commands.extend(self.open_panel(screen, Kind::Rename(folder)));
+                }
+                commands
+            }
+            Action::MoveTo(app, folder) => {
+                let (Some(pin), Some(folder)) = (self.pin_of(app), self.pin_of(folder)) else {
+                    return vec![];
+                };
+                move_pin(&mut self.pins, &pin, Some(&folder));
+                self.pins_changed()
+            }
+            Action::TakeOut(app) => {
+                let Some(pin) = self.pin_of(app) else { return vec![] };
+                move_pin(&mut self.pins, &pin, None);
+                self.pins_changed()
+            }
+            Action::Unfold(folder) => {
+                let Some(folder) = self.pin_of(folder) else { return vec![] };
+                unwrap_pin(&mut self.pins, &folder);
                 self.pins_changed()
             }
             Action::Minimize(window) => vec![Command::Ask(Request::Minimize(window))],
@@ -1506,6 +1825,10 @@ impl State {
         }
     }
 
+    fn pin_of(&self, app: u64) -> Option<Pin> {
+        self.apps.get(app)?.pin.clone()
+    }
+
     fn pins_changed(&mut self) -> Vec<Command> {
         let mut commands = vec![Command::SavePins(self.pins.clone())];
         commands.extend(self.set_windows(self.windows.clone(), true));
@@ -1521,6 +1844,7 @@ impl State {
         let is_open = |a: &&App| !a.windows.is_empty();
         let before: Vec<_> = self.apps.list.iter().filter(is_open).map(|a| a.id).collect();
         self.apps.update(&self.pins, self.windows.clone());
+        self.drag = self.drag.filter(|drag| self.apps.get(drag.app).is_some());
         let opened = self.apps.list.iter().filter(is_open).map(|a| a.id);
         let opened: Vec<_> = opened.filter(|id| self.counts && !before.contains(id)).collect();
         let was_starting = !self.starting.is_empty();
@@ -1539,6 +1863,7 @@ impl State {
         self.fill_menu();
         let nothing_left = match self.open_kind() {
             Some(Kind::Preview(app)) => self.apps.get(app).is_none_or(|a| a.windows.is_empty()),
+            Some(Kind::Folder(folder) | Kind::Rename(folder)) => self.apps.get(folder).is_none(),
             Some(Kind::Strip | Kind::Switcher) => self.windows.is_empty(),
             _ => false,
         };
@@ -1589,13 +1914,15 @@ impl State {
 
     fn load_icons(&mut self, again: bool) -> Vec<Command> {
         let size = self.icon_pixels();
-        let missing = self.apps.list.iter_mut().filter(|a| again || !a.asked);
+        let apps = self.apps.list.iter_mut().filter(|a| !a.is_folder());
+        let missing = apps.filter(|a| again || !a.asked);
         missing
             .map(|app| {
                 app.asked = true;
                 Command::Ask(Request::Load {
                     app: app.id,
-                    target: app.target(),
+                    target: app.target().map(|t| t.open),
+                    icon: app.icon().map(String::from),
                     app_id: app.app_id.clone(),
                     window: app.windows.first().map_or(0, |w| w.handle),
                     size,
@@ -1607,7 +1934,7 @@ impl State {
     fn loaded(&mut self, id: u64, picture: Option<Picture>, name: Option<String>) -> Vec<Command> {
         let Some(app) = self.apps.list.iter_mut().find(|a| a.id == id) else { return vec![] };
         // A pin keeps the name that the user knows.
-        if let Some(name) = name.filter(|_| app.pin.is_none()) {
+        if let Some(name) = name.filter(|_| app.pin.is_none() && app.relaunch().is_none()) {
             app.name = name;
         }
         let mut commands = Vec::new();
@@ -1658,7 +1985,12 @@ impl State {
     fn rows(&self, target: Target, recent: &[RecentFile], sure: bool) -> Vec<Row> {
         match (target, self.front_window()) {
             (Target::App(id), _) if let Some(app) = self.apps.get(id) => {
-                app_menu(app, recent, sure, self.can_be_admin(app))
+                if app.is_folder() {
+                    return folder_menu(app);
+                }
+                let folders = self.apps.on_bar().iter().filter(|a| a.is_folder());
+                let folders = Some(folders.map(|a| (a.id, a.name.as_str())).collect());
+                app_menu(app, &Around { recent, sure, admin: self.can_be_admin(app), folders })
             }
             (Target::Window, Some((app, window))) => {
                 let admin = self.can_be_admin(app);
@@ -1789,8 +2121,8 @@ mod tests {
         let pin = |n: u32| Pin {
             name: format!("Pin {n}"),
             open: format!("c:\\pin{n}.lnk"),
-            app_id: None,
             exe: Some(format!("c:\\pin{n}.exe")),
+            ..Pin::default()
         };
         State::new(Setup {
             mode,
@@ -1823,6 +2155,7 @@ mod tests {
             handle,
             title: format!("Window {handle}"),
             app_id: None,
+            relaunch: None,
             exe: exe.into(),
             minimized: false,
             full: None,
@@ -2166,6 +2499,90 @@ mod tests {
     }
 
     #[test]
+    fn a_pulled_icon_changes_the_order_and_is_no_click() {
+        let (mut state, _) = start(Mode::Try, false);
+        let open = vec![window(8, "c:\\a.exe"), window(9, "c:\\b.exe")];
+        state.handle(Event::Windows(open.clone()), 0);
+        let order = |state: &State| state.apps.list.iter().map(|a| a.id).collect::<Vec<_>>();
+        let before = order(&state);
+        let saved = |commands: &[Command]| {
+            commands.iter().find_map(|c| match c {
+                Command::SavePins(pins) => {
+                    Some(pins.iter().map(|p| p.name.clone()).collect::<Vec<_>>())
+                }
+                _ => None,
+            })
+        };
+        let at = |state: &State, index: usize| {
+            let target = Target::App(state.apps.list[index].id);
+            middle(state.screens[0].1.rect_of(target).unwrap())
+        };
+        let button = MouseButton::Left;
+        // The first pin goes behind the second one, and not in front of the
+        // divider's other side, however far the pointer goes.
+        let (from, to) = (at(&state, 0), at(&state, 1));
+        state.handle(Event::Pressed { screen: 0, x: from.0, y: from.1, button }, 0);
+        state.handle(Event::Moved { screen: 0, x: from.0 + 3.0, y: from.1 }, 0);
+        assert_eq!(state.drag, None);
+        state.handle(Event::Moved { screen: 0, x: to.0 + 900.0, y: from.1 }, 0);
+        assert_eq!(order(&state), [before[1], before[0], before[2], before[3]]);
+        // A window that opens meanwhile changes nothing about that.
+        state.handle(Event::Windows(open), 0);
+        assert_eq!(order(&state)[..2], [before[1], before[0]]);
+        // The icon stops at the last place for pins, and is drawn there.
+        let held = state.drag.unwrap();
+        assert_eq!((held.app, held.x), (before[0], at(&state, 1).0));
+        let nodes = state.view(0).unwrap().frame.nodes;
+        assert!(nodes.iter().any(|n| n.still && (middle(n.rect).0 - held.x).abs() < 0.5));
+        let up = Event::Released { screen: 0, x: to.0 + 900.0, y: from.1, button };
+        let commands = state.handle(up, 0);
+        assert_eq!(saved(&commands).unwrap(), ["Pin 2", "Pin 1"]);
+        assert_eq!(asked(&commands), []);
+        assert_eq!((state.drag, state.pressed), (None, None));
+        // Open apps change places too, but there is nothing to write down.
+        let (from, to) = (at(&state, 3), at(&state, 2));
+        state.handle(Event::Pressed { screen: 0, x: from.0, y: from.1, button }, 0);
+        state.handle(Event::Moved { screen: 0, x: to.0 - 5.0, y: from.1 }, 0);
+        let commands = state.handle(Event::Gone, 0);
+        assert_eq!(order(&state), [before[1], before[0], before[3], before[2]]);
+        assert_eq!(saved(&commands), None);
+        // Only pulled a little and back, it is where it was, and still no click.
+        let from = at(&state, 0);
+        state.handle(Event::Pressed { screen: 0, x: from.0, y: from.1, button }, 0);
+        state.handle(Event::Moved { screen: 0, x: from.0 + 12.0, y: from.1 }, 0);
+        let up = Event::Released { screen: 0, x: from.0, y: from.1, button };
+        let commands = state.handle(up, 0);
+        assert_eq!((saved(&commands), asked(&commands)), (None, vec![]));
+    }
+
+    #[test]
+    fn a_pin_can_keep_to_the_profile_that_is_open() {
+        let (mut state, _) = start(Mode::Try, false);
+        let relaunch = crate::apps::Relaunch {
+            command: r#""c:\pin1.exe" --profile-directory=Default"#.into(),
+            name: "Work - Browser".into(),
+            icon: Some("c:\\work.ico,0".into()),
+        };
+        let open = WindowInfo { relaunch: Some(relaunch), ..window(5, "c:\\pin1.exe") };
+        state.handle(Event::Windows(vec![open]), 0);
+        let id = state.apps.list[0].id;
+        click_app(&mut state, 0, MouseButton::Right);
+        let commands = choose(&mut state, "Always open this profile");
+        let load = |c: &Command| {
+            matches!(c, Command::Ask(Request::Load { app, icon: Some(icon), .. })
+                if *app == id && icon == "c:\\work.ico,0")
+        };
+        assert!(commands.iter().any(load));
+        assert!(commands.contains(&Command::SavePins(state.pins.clone())));
+        assert_eq!((state.apps.list[0].id, state.apps.list[0].windows.len()), (id, 1));
+        state.handle(Event::Windows(vec![]), 0);
+        let commands = click_app(&mut state, 0, MouseButton::Left);
+        let args = "--profile-directory=Default".to_string();
+        let target = Launch { open: "c:\\pin1.exe".into(), args };
+        assert_eq!(asked(&commands), [Request::Start { app: Some(id), target }]);
+    }
+
+    #[test]
     fn an_icon_offers_to_run_its_app_as_administrator() {
         let (mut state, _) = start(Mode::Try, false);
         click_app(&mut state, 0, MouseButton::Right);
@@ -2228,7 +2645,9 @@ mod tests {
         assert!(!find(&state.handle(Event::Typed(" ".into()), 0), "app 7"));
         let commands = state.handle(Event::Key(Key::Enter), 0);
         let target = r"shell:AppsFolder\id7".to_string();
-        assert!(commands.contains(&Command::Ask(Request::Start { app: None, target })));
+        assert!(
+            commands.contains(&Command::Ask(Request::Start { app: None, target: target.into() }))
+        );
         assert!(commands.iter().any(|c| matches!(c, Command::SaveUsage(_))));
         assert_eq!(state.start.selected().unwrap().name, "App 7");
         state.handle(Event::StartKey, 0);
@@ -2390,13 +2809,13 @@ mod tests {
         let press = |s: &mut State, place, new| s.handle(Event::Number { place, new }, 0);
         // The first pin isn't open yet, the second one is.
         let target = "c:\\pin1.lnk".to_string();
-        let first = Command::Ask(Request::Start { app: Some(1), target });
+        let first = Command::Ask(Request::Start { app: Some(1), target: target.into() });
         assert!(press(&mut state, 0, false).contains(&first));
         assert!(press(&mut state, 1, false).contains(&Command::Ask(Request::Focus(7))));
         state.handle(front(7), 0);
         assert!(press(&mut state, 1, false).contains(&Command::Ask(Request::Minimize(7))));
         let target = "c:\\pin2.lnk".to_string();
-        let second = Command::Ask(Request::Start { app: Some(2), target });
+        let second = Command::Ask(Request::Start { app: Some(2), target: target.into() });
         assert!(press(&mut state, 1, true).contains(&second));
         // There is no tenth app.
         let asks = |c: &Command| matches!(c, Command::Ask(_));
@@ -3104,6 +3523,250 @@ mod tests {
         state.handle(Event::Screens(screens), 0);
         state.handle(Event::Front(large), 0);
         assert!(has_strip(&state, 0));
+    }
+
+    fn place_in_folder(state: &State, app: u64) -> (f32, f32) {
+        middle(state.panel_on(0).unwrap().place_of(&Hit::App(app)).unwrap())
+    }
+
+    #[test]
+    fn a_folder_is_made_filled_and_named_from_the_menu() {
+        let (mut state, _) = start(Mode::Try, false);
+        let (one, two) = (state.apps.list[0].id, state.apps.list[1].id);
+        click_app(&mut state, 0, MouseButton::Right);
+        let commands = choose(&mut state, "Move to a new folder");
+        assert!(commands.iter().any(|c| matches!(c, Command::SavePins(p) if p[0].is_folder())));
+        // Its name can be typed right away, and takes the place of the old one.
+        assert!(commands.contains(&Command::Keys(true)));
+        state.handle(Event::Typed("Games".into()), 0);
+        let commands = state.handle(Event::Key(Key::Enter), 0);
+        assert!(commands.contains(&Command::Keys(false)));
+        assert!(state.panel.is_none());
+        assert_eq!(state.pins[0].name, "Games");
+        assert_eq!(state.apps.on_bar().len(), 2);
+        // The second app goes there too.
+        click_app(&mut state, 1, MouseButton::Right);
+        choose(&mut state, "Move to Games");
+        assert_eq!(state.apps.on_bar().len(), 1);
+        let folder = state.apps.list[0].id;
+        assert!(state.apps.in_folder(folder).map(|a| a.id).eq([one, two]));
+
+        // A click shows them, and a click there starts one.
+        click_app(&mut state, 0, MouseButton::Left);
+        assert_eq!(state.open_kind(), Some(Kind::Folder(folder)));
+        assert!(!state.has_keys, "the window in front keeps them");
+        let place = place_in_folder(&state, two);
+        let commands = click_at(&mut state, place, MouseButton::Left);
+        assert!(commands.contains(&Command::Ask(Request::Start {
+            app: Some(two),
+            target: "c:\\pin2.lnk".into()
+        })));
+        // The whole folder jumps, because the app has no icon of its own.
+        assert!(commands.contains(&Command::Hop(Bar::icon_id(folder))));
+        assert!(state.panel.is_none());
+        // A second click on the icon closes it again.
+        click_app(&mut state, 0, MouseButton::Left);
+        click_app(&mut state, 0, MouseButton::Left);
+        assert!(state.panel.is_none());
+
+        // The menu of an app in it, and of the folder.
+        click_app(&mut state, 0, MouseButton::Left);
+        let place = place_in_folder(&state, one);
+        click_at(&mut state, place, MouseButton::Right);
+        assert!(state.panel.is_none());
+        choose(&mut state, "Take out of the folder");
+        let names = |state: &State| {
+            state.pins.iter().map(|p| p.name.clone()).collect::<Vec<_>>().join(", ")
+        };
+        assert_eq!(names(&state), "Games, Pin 1");
+        click_app(&mut state, 0, MouseButton::Right);
+        choose(&mut state, "Rename");
+        state.handle(Event::Typed("Other".into()), 0);
+        state.handle(Event::Key(Key::Escape), 0);
+        assert_eq!(names(&state), "Games, Pin 1", "Escape keeps the old name");
+        click_app(&mut state, 0, MouseButton::Right);
+        choose(&mut state, "Rename");
+        state.handle(Event::Typed("Play".into()), 0);
+        state.handle(Event::PressedElsewhere, 0);
+        assert_eq!(names(&state), "Play, Pin 1");
+        click_app(&mut state, 0, MouseButton::Right);
+        choose(&mut state, "Take the apps out");
+        assert_eq!(names(&state), "Pin 2, Pin 1");
+    }
+
+    #[test]
+    fn an_open_app_in_a_folder_is_seen_on_the_folder() {
+        let (mut state, _) = start(Mode::Try, false);
+        let one = state.apps.list[0].id;
+        state.act(Action::NewFolder(one), 0);
+        state.handle(Event::Key(Key::Enter), 0);
+        let mut calling = window(1, "c:\\pin1.exe");
+        calling.calling = true;
+        state.handle(Event::Windows(vec![calling]), 0);
+        state.handle(front(1), 0);
+        let folder = state.apps.list[0].clone();
+        assert!(folder.is_open() && folder.is_active(1) && folder.is_calling());
+        assert_eq!(state.apps.on_bar().len(), 2, "it has no icon of its own");
+        // Minimizing goes into the folder.
+        let icon = state.place_of(0, Target::App(folder.id)).unwrap();
+        assert_eq!(state.places[0].1.x, to_pixels(icon.x, SCREEN.dpi));
+        // Win+1 opens the folder.
+        state.handle(Event::Number { place: 0, new: false }, 0);
+        assert_eq!(state.open_kind(), Some(Kind::Folder(folder.id)));
+        // Folders have no icon that could be looked for.
+        let asks = state.load_icons(true);
+        assert_eq!(asks.len(), 2);
+        // The panel closes when the folder goes away.
+        state.act(Action::Unfold(folder.id), 0);
+        assert!(state.panel.is_none());
+    }
+
+    #[test]
+    fn a_folder_is_pulled_like_any_other_pin() {
+        let (mut state, _) = start(Mode::Try, false);
+        let one = state.apps.list[0].id;
+        state.act(Action::NewFolder(one), 0);
+        state.handle(Event::Key(Key::Enter), 0);
+        let folder = state.apps.list[0].id;
+        let (x, y) = middle(state.place_of(0, Target::App(folder)).unwrap());
+        state.handle(Event::Pressed { screen: 0, x, y, button: MouseButton::Left }, 0);
+        state.handle(Event::Moved { screen: 0, x: x + 60.0, y }, 0);
+        let button = MouseButton::Left;
+        let commands = state.handle(Event::Released { screen: 0, x: x + 60.0, y, button }, 0);
+        assert!(commands.iter().any(|c| matches!(c, Command::SavePins(p) if p[1].is_folder())));
+        assert!(state.panel.is_none(), "it wasn't a click");
+        assert_eq!(state.apps.on_bar()[1].id, folder);
+    }
+
+    #[test]
+    fn the_wheel_over_an_icon_changes_only_that_app() {
+        let (mut state, _) = start(Mode::Try, false);
+        let app = state.apps.list[0].id;
+        state.handle(Event::Windows(vec![window(1, "c:\\pin1.exe")]), 0);
+        let (x, y) = middle(state.place_of(0, Target::App(app)).unwrap());
+        state.handle(Event::Moved { screen: 0, x, y }, 0);
+        let commands = state.handle(Event::Wheel { screen: 0, x, y, turns: -2.0 }, 0);
+        let programs = vec!["c:\\pin1.exe".to_string()];
+        let turn = Command::Sound(SoundRequest::Turn { app, programs, by: -0.1 });
+        assert!(commands.contains(&turn), "{commands:?}");
+        assert!(commands.contains(&Command::Wait(None)), "no preview in the way");
+        let volume = Some(Volume { level: 0.6, muted: false });
+        state.handle(Event::AppVolume { app, volume }, 0);
+        let says = |state: &State, wanted: &str| {
+            let nodes = state.view(0).unwrap().frame.nodes;
+            nodes.iter().any(|n| matches!(&n.content, Content::Text { text, .. } if text == wanted))
+        };
+        assert!(says(&state, "60%"));
+        // Somewhere else, the answer comes too late.
+        state.handle(Event::Moved { screen: 0, x: x + 48.0, y }, 0);
+        assert!(!says(&state, "60%"));
+        state.handle(Event::AppVolume { app, volume }, 0);
+        assert!(!says(&state, "60%"));
+        state.handle(Event::Moved { screen: 0, x, y }, 0);
+        state.handle(Event::AppVolume { app, volume: None }, 0);
+        assert!(says(&state, "Pin 1 has no sound"));
+
+        let settings = Settings { app_volume: false, ..state.settings.clone() };
+        state.handle(Event::Settings(Box::new(settings)), 0);
+        let commands = state.handle(Event::Wheel { screen: 0, x, y, turns: 1.0 }, 0);
+        assert!(!commands.iter().any(|c| matches!(c, Command::Sound(_))));
+    }
+
+    #[test]
+    fn files_are_dropped_on_an_icon_or_wait_for_its_window() {
+        let (mut state, _) = start(Mode::Try, false);
+        let (one, two) = (state.apps.list[0].id, state.apps.list[1].id);
+        state.handle(Event::Windows(vec![window(1, "c:\\pin1.exe")]), 0);
+        let place = |state: &State, app| middle(state.place_of(0, Target::App(app)).unwrap());
+        let (x, y) = place(&state, two);
+        let commands = state.handle(Event::Carried { screen: 0, x, y }, 0);
+        assert!(commands.contains(&Command::Catches(true)));
+        let files = vec!["c:\\a.txt".to_string()];
+        let commands = state.handle(Event::Dropped { screen: 0, x, y, files }, 0);
+        let target = Launch { open: "c:\\pin2.exe".into(), args: "\"c:\\a.txt\"".into() };
+        assert!(commands.contains(&Command::Ask(Request::Start { app: Some(two), target })));
+        assert!(commands.contains(&Command::Catches(false)) && !state.carried);
+
+        // The one that is open comes up after a moment, once.
+        let (x, y) = place(&state, one);
+        state.handle(Event::Wheel { screen: 0, x, y, turns: 1.0 }, 0);
+        let commands = state.handle(Event::Carried { screen: 0, x, y }, 0);
+        assert!(commands.iter().any(|c| matches!(c, Command::Wait(Some(_)))));
+        let commands = state.handle(Event::Waited, 0);
+        assert!(commands.contains(&Command::Ask(Request::Raise(1))));
+        assert!(!commands.iter().any(|c| matches!(c, Command::Wait(Some(_)))));
+        // Next to the icons, nothing takes files.
+        let (x, y) = middle(state.place_of(0, Target::Clock).unwrap());
+        let commands = state.handle(Event::Carried { screen: 0, x, y }, 0);
+        assert!(commands.contains(&Command::Catches(false)));
+        state.handle(Event::CarriedAway, 0);
+        assert!(state.pointer.is_none());
+
+        // A folder opens by itself, and the apps in it take files.
+        state.act(Action::NewFolder(one), 0);
+        state.handle(Event::Key(Key::Enter), 0);
+        let folder = state.apps.list[0].id;
+        let (x, y) = place(&state, folder);
+        let commands = state.handle(Event::Carried { screen: 0, x, y }, 0);
+        assert!(!commands.contains(&Command::Catches(true)));
+        state.handle(Event::Waited, 0);
+        let (x, y) = place_in_folder(&state, one);
+        let commands = state.handle(Event::Carried { screen: 0, x, y }, 0);
+        assert!(commands.contains(&Command::Catches(true)));
+        let files = vec!["c:\\b.txt".to_string()];
+        let commands = state.handle(Event::Dropped { screen: 0, x, y, files }, 0);
+        assert!(
+            commands.iter().any(
+                |c| matches!(c, Command::Ask(Request::Start { app: Some(a), .. }) if *a == one)
+            )
+        );
+        assert!(state.panel.is_none());
+    }
+
+    #[test]
+    fn unread_messages_come_from_titles_and_notifications() {
+        let (mut state, _) = start(Mode::Try, false);
+        let news = |ids: &[u32]| {
+            let one = |id: &u32| crate::day::News {
+                id: *id,
+                app: "Pin 1".into(),
+                open: None,
+                title: String::new(),
+                text: String::new(),
+                time: String::new(),
+            };
+            Event::Fact(Fact::News(Some(ids.iter().map(one).collect())))
+        };
+        let unread = |state: &State| state.apps.list[0].unread;
+        // What was there before the bar isn't new.
+        state.handle(news(&[1, 2]), 0);
+        assert_eq!(unread(&state), 0);
+        state.handle(news(&[4, 3, 2, 1]), 0);
+        assert_eq!(unread(&state), 2);
+        // Whoever has the app in front reads them.
+        let mut chat = window(1, "c:\\pin1.exe");
+        state.handle(Event::Windows(vec![chat.clone()]), 0);
+        assert_eq!(unread(&state), 2);
+        state.handle(front(1), 0);
+        state.handle(front(0), 0);
+        assert_eq!(unread(&state), 0);
+        state.handle(news(&[5, 4, 3]), 0);
+        assert_eq!(unread(&state), 1);
+        chat.title = "(7) Pin 1".into();
+        state.handle(Event::Windows(vec![chat]), 0);
+        assert_eq!(unread(&state), 7);
+        let shows = |state: &State| {
+            let nodes = state.view(0).unwrap().frame.nodes;
+            nodes.iter().any(|n| matches!(&n.content, Content::Text { text, .. } if text == "7"))
+        };
+        assert!(shows(&state));
+        // A folder has the sum.
+        state.act(Action::NewFolder(state.apps.list[0].id), 0);
+        state.handle(Event::Key(Key::Enter), 0);
+        assert!(state.apps.list[0].is_folder() && unread(&state) == 7);
+        let settings = Settings { badges: false, ..state.settings.clone() };
+        state.handle(Event::Settings(Box::new(settings)), 0);
+        assert!(!shows(&state));
     }
 
     #[test]

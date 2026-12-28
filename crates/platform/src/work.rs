@@ -6,6 +6,7 @@ use std::sync::mpsc::{Sender, channel};
 use std::thread;
 
 use bar_core::app::APP_NAME;
+use bar_core::apps::Launch;
 use bar_core::frame::Picture;
 use bar_core::panel::RecentFile;
 use bar_core::state::{Event, Request};
@@ -24,9 +25,10 @@ use windows::Win32::UI::Shell::{
     SWFO_NEEDDISPATCH, ShellExecuteExW, ShellWindows,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    ASFW_ANY, AllowSetForegroundWindow, GetLastActivePopup, IsIconic, PostMessageW, SC_CLOSE,
-    SW_MAXIMIZE, SW_MINIMIZE, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindowAsync,
-    WM_SYSCOMMAND,
+    ASFW_ANY, AllowSetForegroundWindow, GWL_EXSTYLE, GetLastActivePopup, GetWindowLongPtrW,
+    HWND_NOTOPMOST, HWND_TOPMOST, IsIconic, PostMessageW, SC_CLOSE, SW_MAXIMIZE, SW_MINIMIZE,
+    SW_RESTORE, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SetForegroundWindow, SetWindowPos, ShowWindowAsync, WM_SYSCOMMAND, WS_EX_TOPMOST,
 };
 use windows::core::{BSTR, Error, Interface, PCWSTR, PWSTR};
 
@@ -45,8 +47,8 @@ impl Workers {
         Self {
             hands: spawn(notifier.clone(), |request, notifier| match request {
                 Request::Start { app, target } => {
-                    if let Err(why) = start(&target, "") {
-                        log::write(&format!("starting {target}: {why}"));
+                    if let Err(why) = start(&target.open, &target.args) {
+                        log::write(&format!("starting {}: {why}", target.open));
                         if let Some(app) = app {
                             notifier.send(Event::NotStarted(app));
                         }
@@ -60,7 +62,8 @@ impl Workers {
                 Request::Elevate(target) => aside(move || {
                     // "No" to the question of Windows is an error here too.
                     if let Err(why) = start_as_admin(&target) {
-                        log::write(&format!("starting {target} as administrator: {why}"));
+                        let open = target.open;
+                        log::write(&format!("starting {open} as administrator: {why}"));
                     }
                 }),
                 Request::Properties(file) => aside(move || {
@@ -69,6 +72,7 @@ impl Workers {
                     }
                 }),
                 Request::Focus(window) => focus(window),
+                Request::Raise(window) => raise(window),
                 Request::Minimize(window) => {
                     // SAFETY: works for any window. "Async" doesn't wait for it.
                     let _ = unsafe { ShowWindowAsync(raw(window), SW_MINIMIZE) };
@@ -127,8 +131,10 @@ impl Workers {
 /// Finds what a request asks for. COM must be running on this thread.
 pub fn look_up(request: Request) -> Option<Event> {
     match request {
-        Request::Load { app, target, app_id, window, size } => {
-            let (picture, name) = find_icon(target.as_deref(), app_id.as_deref(), window, size);
+        Request::Load { app, target, icon, app_id, window, size } => {
+            let own = icon.as_deref().and_then(icons::of_place);
+            let (picture, name) = find_icon(target.as_deref(), app_id.as_deref(), window);
+            let picture = own.or(picture).map(|p| picture::at_most(p, size * 2));
             Some(Event::Loaded { app, picture, name })
         }
         Request::Recent { app, app_id } => {
@@ -190,6 +196,32 @@ fn focus(window: isize) {
     }
 }
 
+/// While something is dragged, the mouse belongs to the program that it comes
+/// from. Windows doesn't let anybody else change the focus then, so the window
+/// only comes to the top of the others. It gets the focus when something is
+/// dropped there.
+fn raise(window: isize) {
+    let window = raw(window);
+    // SAFETY: all calls work for any window, also for one that is gone, and don't
+    // wait for it.
+    unsafe {
+        if IsIconic(window).as_bool() {
+            let _ = ShowWindowAsync(window, SW_SHOWNOACTIVATE);
+        }
+        let above_all = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0;
+        if above_all {
+            return;
+        }
+        // The plain way, `HWND_TOP`, does nothing for a program in the background.
+        let how = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS;
+        for place in [HWND_TOPMOST, HWND_NOTOPMOST] {
+            if let Err(e) = SetWindowPos(window, Some(place), 0, 0, 0, 0, how) {
+                log::write(&format!("bringing a window up: {e}"));
+            }
+        }
+    }
+}
+
 /// Like the X in the title bar, so the app can still ask about unsaved work.
 fn close(window: isize) {
     // SAFETY: works for any window, and doesn't wait for it.
@@ -223,10 +255,15 @@ fn start(target: &str, args: &str) -> windows::core::Result<()> {
 
 /// Windows then asks the user, on a screen that no program can reach. The bar
 /// itself never gets more rights.
-fn start_as_admin(target: &str) -> windows::core::Result<()> {
+fn start_as_admin(target: &Launch) -> windows::core::Result<()> {
     const VERB: &str = "runas";
+    let Launch { open: target, args } = target;
     // SAFETY: as in `start`.
     let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+    if !args.is_empty() {
+        // The command of the right-click menu knows no arguments.
+        return start_ourselves(target, args, Some(VERB));
+    }
     match item_in_explorer(target) {
         // An error can be a "No" here, so nobody asks again.
         // SAFETY: COM runs on this thread, and the text lives through the call.
@@ -350,7 +387,6 @@ fn find_icon(
     target: Option<&str>,
     app_id: Option<&str>,
     window: isize,
-    size: u32,
 ) -> (Option<Picture>, Option<String>) {
     // Every app in the Start menu is an item in this folder.
     let entry = app_id.map(|id| format!("shell:AppsFolder\\{id}"));
@@ -371,7 +407,7 @@ fn find_icon(
         .or_else(|| own.then(|| icons::of_window(window))?)
         .or_else(|| target.and_then(load))
         .or_else(|| icons::of_window(window));
-    (found.map(|p| picture::at_most(p, size * 2)), name)
+    (found, name)
 }
 
 /// What the program calls itself, such as "Notepad++" for `notepad++.exe`.

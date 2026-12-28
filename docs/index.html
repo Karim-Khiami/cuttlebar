@@ -31,7 +31,7 @@
   <div class="title">
     <h1>A new taskbar for Windows 11</h1>
     <p>Cuttlebar replaces the taskbar, Start and Alt+Tab. It is one small file that needs no administrator rights. Quit it, and the normal taskbar is back.</p>
-    <p class="get"><a class="button" href="https://github.com/Karim-Khiami/cuttlebar/releases/latest/download/cuttlebar.exe">Download for Windows 11</a> <a class="button second" href="#looks">Try the looks here</a> <span>Free and open source, <span data-size>2.3 MB</span></span></p>
+    <p class="get"><a class="button" href="https://github.com/Karim-Khiami/cuttlebar/releases/latest/download/cuttlebar.exe">Download for Windows 11</a> <a class="button second" href="#looks">Try the looks here</a> <span>Free and open source, <span data-size>2.4 MB</span></span></p>
   </div>
   <div class="bar"><img src="bars/harbor-aurora.png" width="1920" height="120" alt="Cuttlebar in the style Harbor and the theme Aurora"></div>
 </header>
@@ -78,7 +78,9 @@
     <figure class="pill"><img src="pill.png" loading="lazy" alt="A panel with the song that plays, its volume and four timers"><figcaption><b>Music and timers</b> The song that plays is on the bar. A click shows the rest.</figcaption></figure>
     <figure class="day"><img src="day.png" loading="lazy" alt="A calendar with the weather above it and three notifications below it"><figcaption><b>Your day</b> A calendar with the notifications of Windows, and the weather if you turn it on.</figcaption></figure>
     <figure class="desk"><img src="desk.png" loading="lazy" alt="A whole desktop with a strip at the top, widgets on the right and the bar below"><figcaption><b>The rest of the desktop</b> A strip at the top with a menu for the window in front, and widgets that lie behind your windows. Both can be turned off.</figcaption></figure>
-    <figure class="half"><img src="menu.png" loading="lazy" alt="A right click on Command Prompt in Start, with the options Open, Run as administrator, Open file location, Properties and Keep on the bar"><figcaption><b>Right click</b> The options you know from the old taskbar: run an app as administrator, open its folder or its properties. They are on the bar and in Start.</figcaption></figure>
+    <figure class="half row"><img src="folder.png" loading="lazy" alt="A folder with the name School above the bar, with three apps in it"><figcaption><b>Folders</b> Put pinned apps that belong together into one icon and give it a name. You can also pull the pins into the order you like.</figcaption></figure>
+    <figure class="half row"><img src="badges.png" loading="lazy" alt="The bar with a 3 on one icon, and above another icon the volume of that app, 35%"><figcaption><b>Unread messages and volume</b> A number shows what you haven't read. Turn the wheel over an icon, and only that app gets louder or quieter.</figcaption></figure>
+    <figure class="half"><img src="menu.png" loading="lazy" alt="A right click on Command Prompt in Start, with the options Open, Run as administrator, Open file location, Properties and Keep on the bar"><figcaption><b>Right click</b> The options you know from the old taskbar: run an app as administrator, open its folder or its properties. They are on the bar and in Start. For a browser there is also a new private window, and an icon for one profile of Chrome.</figcaption></figure>
     <figure class="half"><img src="settings.png" loading="lazy" alt="The settings window with rows for style, theme, accent color, corners and glass"><figcaption><b>Settings</b> Shape, corners, glass, size and place of the bar. Every key it takes over has a switch.</figcaption></figure>
   </div>
 </section>
@@ -88,15 +90,15 @@
     <div>
       <h2>Is it safe?</h2>
       <p>You can check that yourself. All of the code is on GitHub under the MIT licence, so anyone can read it, change it and build the program from it.</p>
-      <p>The download was also sent to VirusTotal, which runs it past many virus scanners. On 28 December 2026, 1 of 69 flagged version 0.6.0. Bkav Pro calls it W32.Malware.523AF558. That is the word malware with a number, and it names no known virus. We think it is a false alarm. The scanner of Microsoft found nothing.</p>
-      <p>That was different before. Microsoft flagged 0.4.0, 0.4.1 and 0.5.0 as Trojan:Win32/Wacatac.B!ml, where "!ml" usually means that a machine-learning model made a guess. On our own PC, Windows Defender deleted 0.4.0 two minutes after we installed it, and 0.5.0 after three hours. The Windows taskbar came back both times. We reported both files to Microsoft, which is still checking them.</p>
-      <p>The same can happen with this version, even though the scan looks good today. Cuttlebar does some things that malware does too. It listens for the Windows key and Alt+Tab, starts with Windows and downloads its own updates. The file is also new and has no signature yet, so Windows can't tell who made it. We are working on signing it.</p>
-      <p>Please don't turn off your virus scanner for Cuttlebar. If you prefer to wait, <a href="https://github.com/Karim-Khiami/tidebar-downloads/releases/tag/v0.3.1">version 0.3.1</a> had 0 of 70, but it doesn't update itself.</p>
-      <p class="get"><a class="button dark" href="https://github.com/Karim-Khiami/cuttlebar">Read the code on GitHub</a> <a href="https://www.virustotal.com/gui/file/20d096e55e6e172f05f8078181b97ca0050d580b7ba2b3f36069b4dd2e0966e3">Open the full scan report</a></p>
+      <p>The download was also sent to VirusTotal, which runs it past many virus scanners. On 29 December 2026, 2 of 69 flagged version 0.7.0. Bkav Pro calls it W32.Malware.343B4CEA, which is the word malware with a number and names no known virus. Microsoft calls it Trojan:Win32/Wacatac.B!ml, where "!ml" usually means that a machine-learning model made a guess. We think that both are false alarms.</p>
+      <p>Microsoft gave 0.4.0, 0.4.1 and 0.5.0 the same name, and it found nothing in 0.6.0. On our own PC, Windows Defender deleted 0.4.0 two minutes after we installed it, and 0.5.0 after three hours. The Windows taskbar came back both times. We reported both files to Microsoft, which is still checking them.</p>
+      <p>The same can happen with this version. Cuttlebar does some things that malware does too. It listens for the Windows key and Alt+Tab, starts with Windows and downloads its own updates. The file is also new and has no signature yet, so Windows can't tell who made it. We are working on signing it.</p>
+      <p>Please don't turn off your virus scanner for Cuttlebar. If you prefer an older version, <a href="https://github.com/Karim-Khiami/cuttlebar/releases/tag/v0.6.0">0.6.0</a> had 1 of 69, and <a href="https://github.com/Karim-Khiami/tidebar-downloads/releases/tag/v0.3.1">0.3.1</a> had 0 of 70, but it doesn't update itself.</p>
+      <p class="get"><a class="button dark" href="https://github.com/Karim-Khiami/cuttlebar">Read the code on GitHub</a> <a href="https://www.virustotal.com/gui/file/09f19ac8553148d08ba28b182b04e09a24e1436475594d376475f594cbcc51fb">Open the full scan report</a></p>
     </div>
-    <figure data-scan="20d096e55e6e172f05f8078181b97ca0050d580b7ba2b3f36069b4dd2e0966e3">
-      <a href="https://www.virustotal.com/gui/file/20d096e55e6e172f05f8078181b97ca0050d580b7ba2b3f36069b4dd2e0966e3"><picture><source media="(max-width: 700px)" srcset="scan-phone.jpg" width="975" height="1073"><img src="scan.jpg" width="1280" height="800" loading="lazy" alt="The page of VirusTotal for cuttlebar.exe: 1 of 69 security vendors flagged this file as malicious, Bkav Pro"></picture></a>
-      <figcaption>The result on virustotal.com for version 0.6.0. The site shows another file name, but the long number is the SHA-256 of the download below.</figcaption>
+    <figure data-scan="09f19ac8553148d08ba28b182b04e09a24e1436475594d376475f594cbcc51fb">
+      <a href="https://www.virustotal.com/gui/file/09f19ac8553148d08ba28b182b04e09a24e1436475594d376475f594cbcc51fb"><picture><source media="(max-width: 700px)" srcset="scan-phone.jpg" width="975" height="1073"><img src="scan.jpg" width="1280" height="800" loading="lazy" alt="The page of VirusTotal for cuttlebar.exe: 2 of 69 security vendors flagged this file as malicious, Bkav Pro and Microsoft"></picture></a>
+      <figcaption>The result on virustotal.com for version 0.7.0. The long number is the SHA-256 of the download below.</figcaption>
     </figure>
   </div>
   <h2 class="next">You always get the Windows taskbar back</h2>
@@ -116,7 +118,7 @@
   <div class="split">
     <div>
       <h2>Download</h2>
-      <p>Version <span data-version>0.6.0</span> for Windows 11, 64-bit. One file, <span data-size>2.3 MB</span>, with everything inside.</p>
+      <p>Version <span data-version>0.7.0</span> for Windows 11, 64-bit. One file, <span data-size>2.4 MB</span>, with everything inside.</p>
       <p>Up to version 0.5.0, Cuttlebar was called Tidebar. If you have Tidebar, this file takes its place, and your settings and pins come along.</p>
       <p><a class="button" href="https://github.com/Karim-Khiami/cuttlebar/releases/latest/download/cuttlebar.exe">Download cuttlebar.exe</a></p>
       <ol>
@@ -129,9 +131,9 @@
     </div>
     <div class="facts">
       <h3>Before you open it</h3>
-      <p>One virus scanner flags this version, and Windows Defender may delete it. <a href="#safe">Read why first</a>.</p>
+      <p>Two virus scanners flag this version. One of them is Microsoft's, so Windows Defender may delete it. <a href="#safe">Read why first</a>.</p>
       <p>The file isn't signed yet, so Windows shows a warning about an unknown publisher. To check that you have the right file, compare its SHA-256 with this one:</p>
-      <pre><code data-sum>20d096e55e6e172f05f8078181b97ca0050d580b7ba2b3f36069b4dd2e0966e3</code></pre>
+      <pre><code data-sum>09f19ac8553148d08ba28b182b04e09a24e1436475594d376475f594cbcc51fb</code></pre>
       <pre><code>Get-FileHash .\cuttlebar.exe</code></pre>
       <h3>What to expect</h3>
       <p>This is an early version. It was built and tested on one PC with one screen, so other setups can show mistakes that nobody has seen yet.</p>
@@ -142,7 +144,7 @@
 </main>
 
 <footer>
-  <span>Cuttlebar <span data-version>0.6.0</span></span>
+  <span>Cuttlebar <span data-version>0.7.0</span></span>
   <a href="https://github.com/Karim-Khiami/cuttlebar">Source code (MIT licence)</a>
   <a href="https://github.com/Karim-Khiami/cuttlebar/releases">All versions</a>
   <span>Windows is a trademark of Microsoft. Cuttlebar is not made by Microsoft.</span>

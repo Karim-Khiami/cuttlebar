@@ -29,6 +29,8 @@ pub enum Hit {
     /// Months to go forward, or back if negative.
     Month(i32),
     ThisMonth,
+    /// An app in a folder on the bar.
+    App(u64),
     /// An app or a match in Start, by its place in the list.
     Entry(usize),
     /// These act on the selected entry.

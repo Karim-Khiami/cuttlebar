@@ -229,6 +229,10 @@ settings! {
         "Hide the bar", "It comes back when the pointer touches the lower edge. Full windows means only while a window is maximized.";
     previews: bool = true, Bar, Kind::Switch,
         "Window previews", "Rest the pointer on an app to see its windows live.";
+    badges: bool = true, Bar, Kind::Switch,
+        "Unread messages", "A number on the icon, from the titles of the app's windows and from its new notifications.";
+    app_volume: bool = true, Bar, Kind::Switch,
+        "Volume of one app", "Turn the wheel over an icon to make only that app louder or quieter.";
     status: bool = true, Bar, Kind::Switch,
         "Network and battery", "Small signs next to the clock. A click on them opens the quick settings.";
     notifications: bool = true, Bar, Kind::Switch,

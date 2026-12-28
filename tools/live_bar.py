@@ -303,7 +303,7 @@ choose(menu_of_the_last_app(), 1)
 check("'Close' closes the window", until(lambda: test.poll() is not None))
 time.sleep(0.3)
 check("the pin stays on the bar", round((low()[1][2] - low()[1][0] - right + left) / slot) == 1)
-choose(menu_of_the_last_app(), 0)
+choose(menu_of_the_last_app(), 1)  # The last row puts it into a folder.
 check("'Remove from the bar' takes it off", until(lambda: "python" not in pins.read_text(encoding="utf-8").lower()))
 
 # The same window again, and this time its process is ended.

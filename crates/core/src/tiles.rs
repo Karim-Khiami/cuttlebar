@@ -230,6 +230,7 @@ mod tests {
             handle,
             title: title.into(),
             app_id: None,
+            relaunch: None,
             exe: String::new(),
             minimized: false,
             full: None,

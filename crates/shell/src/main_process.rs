@@ -29,7 +29,7 @@ use bar_platform::system::{self, System};
 use bar_platform::window::{self, Notifier, Window};
 use bar_platform::work::Workers;
 use bar_platform::{
-    awake, crash, files, log, look, monitor, open_windows, overlay, session, taskbar,
+    awake, crash, drop, files, log, look, monitor, open_windows, overlay, session, taskbar,
 };
 use bar_ui::Fonts;
 
@@ -217,6 +217,7 @@ fn run_alone(paths: &Paths, mode: Mode, options: &RunOptions) -> Outcome {
             }
             Command::Copy(text) => report(window.copy(&text)),
             Command::Beam(on) => overlay::beam(on),
+            Command::Catches(on) => drop::catches(on),
             Command::KeepAwake(on) => report(awake::keep(on)),
             Command::SaveUsage(text) => report(files::write_safely(&paths.usage_file(), &text)),
             Command::Session(session) => {
@@ -347,7 +348,8 @@ fn run_alone(paths: &Paths, mode: Mode, options: &RunOptions) -> Outcome {
     }
     window::run(|mut event| {
         if let (Event::Windows(windows), Some(title)) = (&mut event, &options.only) {
-            windows.retain(|w| w.title == *title);
+            // A number of messages can stand before it.
+            windows.retain(|w| w.title.ends_with(title.as_str()));
         }
         next.push_back(event);
         while let Some(event) = next.pop_front() {

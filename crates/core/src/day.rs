@@ -71,7 +71,7 @@ impl Day {
         self.newest() > self.seen
     }
 
-    fn list(&self) -> &[News] {
+    pub fn list(&self) -> &[News] {
         self.news.as_deref().unwrap_or_default()
     }
 

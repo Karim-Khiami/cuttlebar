@@ -13,6 +13,7 @@ pub mod date;
 pub mod day;
 pub mod desk;
 pub mod field;
+pub mod folder;
 pub mod frame;
 pub mod glyph;
 pub mod guard;

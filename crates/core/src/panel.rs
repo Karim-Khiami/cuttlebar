@@ -18,6 +18,8 @@ pub enum Action {
     OpenFile(String),
     /// Starts the app, also when it is open already.
     Start(u64),
+    /// A window of a browser that keeps no history.
+    Private(u64),
     /// The same as administrator. Windows asks for permission.
     Admin(u64),
     /// Something in Start.
@@ -28,7 +30,19 @@ pub enum Action {
     /// The window of Windows with everything about this file.
     Properties(String),
     Pin(u64),
+    /// Always open the profile that the browser has open now.
+    KeepProfile(u64),
     Unpin(u64),
+    /// Shows what is in a folder on the bar.
+    OpenFolder(u64),
+    RenameFolder(u64),
+    /// Puts the app into a folder of its own.
+    NewFolder(u64),
+    /// Puts the app into this folder.
+    MoveTo(u64, u64),
+    TakeOut(u64),
+    /// Takes all apps out of a folder, and the folder goes away.
+    Unfold(u64),
     /// Keeps an app of Start on the bar, or removes it.
     PinEntry(Entry),
     /// These are about one window.
@@ -65,6 +79,7 @@ pub struct RecentFile {
 
 const MOST_WINDOWS: usize = 8;
 const MOST_FILES: usize = 6;
+const MOST_FOLDERS: usize = 4;
 /// Both together, so that the menu fits on a small screen.
 const MOST_LINES: usize = 10;
 
@@ -83,9 +98,43 @@ fn file_rows(admin: Option<Action>, file: Option<&str>) -> Vec<Row> {
     rows
 }
 
-/// `sure` means that "End" was clicked once already, and `admin` that Windows
-/// can run this app as administrator.
-pub fn app_menu(app: &App, recent: &[RecentFile], sure: bool, admin: bool) -> Vec<Row> {
+/// What the menu of an app depends on, besides the app.
+#[derive(Debug, Clone, Default)]
+pub struct Around<'a> {
+    pub recent: &'a [RecentFile],
+    /// "End" was clicked once already.
+    pub sure: bool,
+    /// Windows can run this app as administrator.
+    pub admin: bool,
+    /// The folders on the bar. `None` leaves out everything about them.
+    pub folders: Option<Vec<(u64, &'a str)>>,
+}
+
+/// For a folder on the bar.
+pub fn folder_menu(folder: &App) -> Vec<Row> {
+    vec![
+        Row::Title(folder.name.clone()),
+        item("Open", Action::OpenFolder(folder.id)),
+        item("Rename", Action::RenameFolder(folder.id)),
+        item("Take the apps out", Action::Unfold(folder.id)),
+    ]
+}
+
+/// Into a folder, or out of one.
+fn folder_rows(app: &App, folders: &[(u64, &str)]) -> Vec<Row> {
+    if app.folder.is_some() {
+        return vec![item("Take out of the folder", Action::TakeOut(app.id))];
+    }
+    let known = folders.iter().take(MOST_FOLDERS);
+    let mut rows: Vec<_> = known
+        .map(|(folder, name)| Row::Item(format!("Move to {name}"), Action::MoveTo(app.id, *folder)))
+        .collect();
+    rows.push(item("Move to a new folder", Action::NewFolder(app.id)));
+    rows
+}
+
+pub fn app_menu(app: &App, around: &Around) -> Vec<Row> {
+    let Around { recent, sure, admin, folders } = around;
     let mut rows = vec![Row::Title(app.name.clone())];
     for window in app.windows.iter().take(MOST_WINDOWS) {
         let title = if window.title.is_empty() { &app.name } else { &window.title };
@@ -103,11 +152,20 @@ pub fn app_menu(app: &App, recent: &[RecentFile], sure: bool, admin: bool) -> Ve
     if app.target().is_some() {
         let text = if app.windows.is_empty() { "Open" } else { "New window" };
         rows.push(Row::Item(text.into(), Action::Start(app.id)));
+        if app.private_window().is_some() {
+            rows.push(item("New private window", Action::Private(app.id)));
+        }
         rows.extend(file_rows(admin.then_some(Action::Admin(app.id)), app.program()));
+        if app.pin_with_profile().is_some() {
+            rows.push(item("Always open this profile", Action::KeepProfile(app.id)));
+        }
         rows.push(match app.pin {
             Some(_) => Row::Item("Remove from the bar".into(), Action::Unpin(app.id)),
             None => Row::Item("Keep on the bar".into(), Action::Pin(app.id)),
         });
+        if let (Some(folders), true) = (folders, app.pin.is_some()) {
+            rows.extend(folder_rows(app, folders));
+        }
     }
     match app.windows.len() {
         0 => {}
@@ -118,7 +176,7 @@ pub fn app_menu(app: &App, recent: &[RecentFile], sure: bool, admin: bool) -> Ve
     // the desktop, for example.
     let of_windows = |exe: &str| exe.to_lowercase().contains(r":\windows\");
     if !app.windows.is_empty() && !app.windows.iter().any(|w| of_windows(&w.exe)) {
-        let text = if sure { "End it, unsaved work is lost" } else { "End app" };
+        let text = if *sure { "End it, unsaved work is lost" } else { "End app" };
         rows.push(Row::Item(text.into(), Action::End(app.id)));
     }
     rows
@@ -150,7 +208,8 @@ pub fn window_menu(app: &App, window: isize, maximized: bool, sure: bool, admin:
         Row::Item("Close".into(), Action::CloseWindow(window)),
     ];
     // The rest is the same as on the app's icon.
-    let more = app_menu(app, &[], sure, admin).into_iter().skip_while(|row| *row != Row::Divider);
+    let around = Around { sure, admin, ..Around::default() };
+    let more = app_menu(app, &around).into_iter().skip_while(|row| *row != Row::Divider);
     let only_one = app.windows.len() == 1;
     rows.extend(more.filter(|r| !(only_one && matches!(r, Row::Item(_, Action::Close(_))))));
     rows
@@ -415,17 +474,22 @@ mod tests {
 
     const AREA: Area = Area { left: 0.0, right: 1536.0, top: 0.0, bottom: 960.0, owned: false };
 
+    fn around(recent: &[RecentFile], sure: bool, admin: bool) -> Around<'_> {
+        Around { recent, sure, admin, folders: None }
+    }
+
     fn app(pinned: bool, windows: isize) -> App {
         let pin = Pin {
             name: "Web".into(),
             open: "web.lnk".into(),
-            app_id: None,
             exe: Some("c:\\w.exe".into()),
+            ..Pin::default()
         };
         let windows = (1..=windows).map(|handle| WindowInfo {
             handle,
             title: format!("Page {handle}"),
             app_id: None,
+            relaunch: None,
             exe: "c:\\w.exe".into(),
             minimized: false,
             full: None,
@@ -451,27 +515,30 @@ mod tests {
         let mut wanted = vec!["Open"];
         wanted.extend(of_file);
         wanted.push("Remove from the bar");
-        assert_eq!(texts(&app_menu(&app(true, 0), &[], false, true)), wanted);
+        assert_eq!(texts(&app_menu(&app(true, 0), &around(&[], false, true))), wanted);
         let mut wanted = vec!["Page 1", "Page 2", "New window"];
         wanted.extend(&of_file[1..]);
         wanted.extend(["Keep on the bar", "Close all 2 windows", "End app"]);
-        assert_eq!(texts(&app_menu(&app(false, 2), &[], false, false)), wanted);
+        assert_eq!(texts(&app_menu(&app(false, 2), &around(&[], false, false))), wanted);
         // The program of an app from the Store is nothing to look at.
         let mut store = app(true, 0);
         store.app_id = Some("Shop.App_1!App".into());
-        assert_eq!(texts(&app_menu(&store, &[], false, false)), ["Open", "Remove from the bar"]);
+        assert_eq!(
+            texts(&app_menu(&store, &around(&[], false, false))),
+            ["Open", "Remove from the bar"]
+        );
         let file = RecentFile { name: "a.txt".into(), path: "c:\\a.txt".into() };
         let files = vec![file; 9];
         let count = |windows| {
-            let rows = app_menu(&app(true, windows), &files, false, true);
+            let rows = app_menu(&app(true, windows), &around(&files, false, true));
             texts(&rows).iter().filter(|t| **t == "a.txt").count()
         };
         assert_eq!((count(1), count(6), count(60)), (MOST_FILES, 4, 2));
-        assert!(app_menu(&app(false, 60), &[], false, true).len() < 20);
+        assert!(app_menu(&app(false, 60), &around(&[], false, true)).len() < 20);
         // Explorer is the desktop too.
         let mut explorer = app(false, 1);
         explorer.windows[0].exe = r"C:\Windows\explorer.exe".into();
-        assert!(!texts(&app_menu(&explorer, &[], false, false)).contains(&"End app"));
+        assert!(!texts(&app_menu(&explorer, &around(&[], false, false))).contains(&"End app"));
     }
 
     #[test]
@@ -516,7 +583,7 @@ mod tests {
     fn rows_answer_where_they_are_drawn_and_stay_on_the_screen() {
         for middle in [0.0, 700.0, 1536.0] {
             let menu = Menu::place(
-                app_menu(&app(true, 3), &[], false, true),
+                app_menu(&app(true, 3), &around(&[], false, true)),
                 middle,
                 Anchor::Above(880.0),
                 AREA,

@@ -1,8 +1,10 @@
 //! The apps that are pinned to the taskbar of Windows. They are only read.
 
-use bar_core::apps::{Pin, windows_pins};
+use bar_core::apps::{Pin, names_a_profile, windows_pins};
 use windows::Win32::Foundation::ERROR_SUCCESS;
-use windows::Win32::Storage::EnhancedStorage::{PKEY_AppUserModel_ID, PKEY_Link_TargetParsingPath};
+use windows::Win32::Storage::EnhancedStorage::{
+    PKEY_AppUserModel_ID, PKEY_Link_Arguments, PKEY_Link_TargetParsingPath,
+};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_BINARY, RegGetValueW};
 use windows::Win32::UI::Shell::Common::ITEMIDLIST;
 use windows::Win32::UI::Shell::{
@@ -73,6 +75,17 @@ fn pin(path: &[u8]) -> Option<Pin> {
     if app_id.as_deref() == Some(EXPLORER) {
         exe = std::env::var("WINDIR").ok().map(|windows| format!(r"{windows}\explorer.exe"));
     }
+    // A pinned profile of a browser. The entry in the list of all apps would open
+    // the one that was used last.
+    if let (Some(open), Some(args)) = (&exe, text(&PKEY_Link_Arguments))
+        && names_a_profile(&args)
+    {
+        // Windows keeps the shortcut as long as it is pinned there. If it goes,
+        // the icon of the program takes its place.
+        let icon = is_file.then_some(place);
+        let open = open.clone();
+        return Some(Pin { name, open, args, app_id, exe, icon, inside: vec![] });
+    }
     // Windows deletes the shortcut when the app is unpinned there. The entry in
     // the list of all apps stays, so that one is better.
     let listed = app_id.as_ref().map(|id| format!(r"shell:AppsFolder\{id}"));
@@ -81,7 +94,7 @@ fn pin(path: &[u8]) -> Option<Pin> {
         None if is_file => place,
         None => return None, // The app isn't there any more.
     };
-    Some(Pin { name, open, app_id, exe })
+    Some(Pin { name, open, app_id, exe, ..Pin::default() })
 }
 
 #[cfg(test)]

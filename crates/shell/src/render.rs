@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
 
-use bar_core::apps::{Pin, WindowInfo};
+use bar_core::apps::{Pin, Relaunch, WindowInfo};
 use bar_core::bar::{Bar, ClockText, Target, glass};
 use bar_core::canvas::Hit;
 use bar_core::cities::Local;
@@ -203,7 +203,7 @@ fn made_up_usage() -> Usage {
 fn windows_apps() -> Vec<Pin> {
     let pin = |(name, file): (&str, &str)| {
         let path = format!(r"C:\Windows\System32\{file}.exe");
-        Pin { name: name.into(), open: path.clone(), app_id: None, exe: Some(path) }
+        Pin { name: name.into(), open: path.clone(), exe: Some(path), ..Pin::default() }
     };
     let all = [
         ("Notepad", "notepad"),
@@ -224,6 +224,19 @@ struct Sample {
     cover: Option<Picture>,
     plain: bool,
     clear: bool,
+}
+
+/// Ids are given in the order of the pins, and this one is the second.
+const FOLDER: u64 = 2;
+
+/// Puts five of the pins into a folder.
+fn with_folder(pins: &[Pin]) -> Vec<Pin> {
+    let count = pins.len();
+    let (first, rest) = (count.min(1), count.min(6));
+    let mut all = pins[..first].to_vec();
+    all.push(Pin::folder("School", pins[first..rest].to_vec()));
+    all.extend_from_slice(&pins[rest..]);
+    all
 }
 
 impl Sample {
@@ -249,7 +262,10 @@ impl Sample {
             trial: view == ViewName::Prompt,
             can_undo: view == ViewName::Prompt,
             settings,
-            pins: self.pins.clone(),
+            pins: match view {
+                ViewName::Folder => with_folder(&self.pins),
+                _ => self.pins.clone(),
+            },
             usage: self.usage.clone(),
             note: String::new(),
             look: self.look,
@@ -280,6 +296,17 @@ impl Sample {
             })
             .collect();
         windows.push(window(9, r"C:\Windows\explorer.exe".into(), None));
+        if view == ViewName::Profile {
+            windows[1].relaunch = Some(Relaunch {
+                command: r#""C:\b.exe" --profile-directory="Profile 1""#.into(),
+                name: "Work - Browser".into(),
+                icon: None,
+            });
+        }
+        if matches!(view, ViewName::Folder | ViewName::Badges) {
+            // The way in which chat apps count.
+            windows[0].title = "(3) Messages".into();
+        }
         let can = Can { minimize: true, maximize: true };
         let left = screen.whole.width / 2;
         let buttons = PixelRect { x: left, y: 200, width: 172, height: 38 };
@@ -313,7 +340,23 @@ impl Sample {
             let icon = frame.nodes.into_iter().find(|n| n.id == Bar::icon_id(app))?.rect;
             Some((icon.x + icon.width / 2.0, icon.y + icon.height / 2.0))
         };
-        if view == ViewName::Menu {
+        if view == ViewName::Folder {
+            let folder = state.place_of(0, Target::App(FOLDER)).ok_or("there is no folder")?;
+            self.click(&mut state, folder);
+            let app = state.place_in_panel(&Hit::App(FOLDER + 2)).ok_or("there is no app")?;
+            let (x, y) = (app.x + app.width / 2.0, app.y + app.height / 2.0);
+            state.handle(Event::Moved { screen: 0, x, y }, 0);
+        } else if view == ViewName::Badges {
+            let (x, y) = place(&state, 2).ok_or("there is no app to point at")?;
+            state.handle(Event::Moved { screen: 0, x, y }, 0);
+            let volume = Some(Volume { level: 0.35, muted: false });
+            state.handle(Event::AppVolume { app: 2, volume }, 0);
+        } else if view == ViewName::Order {
+            let (x, y) = place(&state, 1).ok_or("there is no app to pull")?;
+            let button = MouseButton::Left;
+            state.handle(Event::Pressed { screen: 0, x, y, button }, 0);
+            state.handle(Event::Moved { screen: 0, x: x + 62.0, y }, 0);
+        } else if matches!(view, ViewName::Menu | ViewName::Profile) {
             let (x, y) = place(&state, 2).ok_or("there is no app to click on")?;
             let button = MouseButton::Right;
             state.handle(Event::Pressed { screen: 0, x, y, button }, 0);
@@ -564,5 +607,14 @@ fn local(zone: &str, day: u8, hour: u16, offset: i32) -> Option<Local> {
 
 fn window(handle: isize, exe: String, app_id: Option<String>) -> WindowInfo {
     let title = "A window with a rather long title that doesn't fit into the menu".into();
-    WindowInfo { handle, title, app_id, exe, minimized: false, full: None, calling: false }
+    WindowInfo {
+        handle,
+        title,
+        app_id,
+        relaunch: None,
+        exe,
+        minimized: false,
+        full: None,
+        calling: false,
+    }
 }

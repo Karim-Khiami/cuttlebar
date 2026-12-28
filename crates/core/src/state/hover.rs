@@ -11,6 +11,7 @@ use crate::tiles::{Grid, Step, Switcher, Tile};
 const TO_OPEN: u32 = 380;
 const TO_CLOSE: u32 = 240;
 const TO_HIDE: u32 = 700;
+const TO_RAISE: u32 = 600;
 
 /// The widest tile, in the previews and in the list.
 const PREVIEW: f32 = 224.0;
@@ -24,6 +25,8 @@ pub(super) enum Rest {
     Nothing,
     Open(usize, Kind),
     Close,
+    /// Brings a window up for what is being carried.
+    Raise(u64, isize),
     /// The bar goes below the edge.
     Hide,
 }
@@ -78,6 +81,9 @@ impl State {
             return Rest::Nothing;
         }
         let over = self.pointer.and_then(|(screen, p)| Some((screen, p.over?)));
+        if self.carried {
+            return self.rests_with_something(over);
+        }
         let wanted = match over {
             Some((screen, Target::App(app))) if self.clicked != Some(app) => {
                 let has_windows = self.apps.get(app).is_some_and(|a| !a.windows.is_empty());
@@ -100,6 +106,22 @@ impl State {
         }
     }
 
+    /// Files can go to a window that is behind others, or to an app in a folder.
+    fn rests_with_something(&self, over: Option<(usize, Target)>) -> Rest {
+        let Some((screen, Target::App(id))) = over.filter(|_| self.panel.is_none()) else {
+            return Rest::Nothing;
+        };
+        let app = self.apps.get(id).filter(|_| self.clicked != Some(id));
+        let window = app.and_then(|a| a.windows.first());
+        match (app, window) {
+            (Some(app), _) if app.is_folder() => Rest::Open(screen, Kind::Folder(id)),
+            (Some(app), Some(window)) if !app.is_active(self.front.window) => {
+                Rest::Raise(id, window.handle)
+            }
+            _ => Rest::Nothing,
+        }
+    }
+
     /// Starts or stops the wait when the pointer rests on something else now.
     pub(super) fn watch_rest(&mut self) -> Vec<Command> {
         let rest = self.rests_on();
@@ -110,6 +132,7 @@ impl State {
             Rest::Nothing => vec![Command::Wait(None)],
             Rest::Close => vec![Command::Wait(Some(TO_CLOSE))],
             Rest::Hide => vec![Command::Wait(Some(TO_HIDE))],
+            Rest::Raise(..) => vec![Command::Wait(Some(TO_RAISE))],
             // From one app to the next there is nothing to wait for.
             Rest::Open(..) if self.panel.is_some() => self.rested(),
             Rest::Open(..) => vec![Command::Wait(Some(TO_OPEN))],
@@ -125,6 +148,10 @@ impl State {
                 commands
             }
             Rest::Close => self.close_panel(),
+            Rest::Raise(app, window) => {
+                self.clicked = Some(app);
+                vec![Command::Ask(Request::Raise(window))]
+            }
             Rest::Hide => {
                 self.away = (0..self.screens.len()).filter(|s| self.is_idle(*s)).collect();
                 vec![Command::Redraw]
