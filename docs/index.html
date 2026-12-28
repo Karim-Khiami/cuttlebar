@@ -88,8 +88,13 @@
     <div>
       <h2>Is it safe?</h2>
       <p>You can check that yourself. All of the code is on GitHub under the MIT licence, so anyone can read it, change it and build the program from it.</p>
-      <p>The download was also sent to VirusTotal, which runs it past many virus scanners. On 28 December 2026, 2 of 70 flagged version 0.4.0: Microsoft as Trojan:Win32/Wacatac.B!ml and Bkav Pro as W32.Malware.29BB43AC.</p>
-      <p>These look like false alarms. The file has been reported to Microsoft, which is still checking it. Until that is done, Windows may block or delete the download on some PCs. If you prefer to wait, <a href="https://github.com/Karim-Khiami/tidebar-downloads/releases/tag/v0.3.1">version 0.3.1</a> had 0 of 70, but it doesn't update itself.</p>
+      <p>The download was also sent to VirusTotal, which runs it past many virus scanners. On 28 December 2026, 2 of 70 flagged version 0.4.0. We think both are false alarms:</p>
+      <ul>
+        <li>Microsoft calls it Trojan:Win32/Wacatac.B!ml. The "!ml" at the end usually means that a machine-learning model made a guess. We reported it to Microsoft, which is still checking the file.</li>
+        <li>Bkav Pro calls it W32.Malware.29BB43AC. That is the word malware with a number, and it names no known virus.</li>
+      </ul>
+      <p>Tidebar does some things that malware does too. It listens for the Windows key and Alt+Tab, starts with Windows and updates itself. The file is also new and has no signature yet, so Windows can't tell who made it. We are working on signing it.</p>
+      <p>Until then, Windows Defender can block or delete it. That happened on our own PC, two minutes after we installed 0.4.0. Please don't turn off your virus scanner for Tidebar. If you prefer to wait, <a href="https://github.com/Karim-Khiami/tidebar-downloads/releases/tag/v0.3.1">version 0.3.1</a> had 0 of 70, but it doesn't update itself.</p>
       <p class="get"><a class="button dark" href="https://github.com/Karim-Khiami/tidebar-downloads">Read the code on GitHub</a> <a href="https://www.virustotal.com/gui/file/04f55c32adc5156373c1da46bef052d20d9695b43cbcbdeec0acdf6d2ff8a8e1">Open the full scan report</a></p>
     </div>
     <figure data-scan="04f55c32adc5156373c1da46bef052d20d9695b43cbcbdeec0acdf6d2ff8a8e1">
@@ -126,8 +131,8 @@
     </div>
     <div class="facts">
       <h3>Before you open it</h3>
-      <p>Two virus scanners flag this version, and one of them is Microsoft's. <a href="#safe">Read about that first</a>.</p>
-      <p>The file isn't signed, so Windows shows a warning about an unknown publisher. To check that you have the right file, compare its SHA-256 with this one:</p>
+      <p>Two virus scanners flag this version, and Windows Defender may delete it. <a href="#safe">Read why first</a>.</p>
+      <p>The file isn't signed yet, so Windows shows a warning about an unknown publisher. To check that you have the right file, compare its SHA-256 with this one:</p>
       <pre><code data-sum>04f55c32adc5156373c1da46bef052d20d9695b43cbcbdeec0acdf6d2ff8a8e1</code></pre>
       <pre><code>Get-FileHash .\tidebar.exe</code></pre>
       <h3>What to expect</h3>

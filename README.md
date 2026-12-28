@@ -12,7 +12,7 @@ This is an early version. It was built and tested on one PC with one screen.
 
 Open `tidebar.exe`, and it asks what you want. Yes installs it in the place of the Windows taskbar. No only shows it beside your normal taskbar, and nothing changes on your PC.
 
-The file isn't signed, so Windows may warn you about an unknown publisher. Each release has the SHA-256 of its file.
+The file isn't signed yet, so Windows may warn you about an unknown publisher. Two virus scanners flag 0.4.0, and [this is why](#why-two-virus-scanners-flag-040). Each release has the SHA-256 of its file.
 
 To get the Windows taskbar back, right-click the clock on the bar and choose Quit, or open "Restore the Windows taskbar" in Start. To remove Tidebar, use the Windows settings, under Apps.
 
@@ -25,7 +25,16 @@ These are the places to look at first:
 - The updates: [`crates/shell/src/update.rs`](crates/shell/src/update.rs) asks this project's page for a new version once a day and after each start. It installs only files that were signed with the project's key, and it puts the old version back if the new one doesn't start. The switch is on the page Extras of the settings.
 - The taskbar: [`crates/shell/src/guard.rs`](crates/shell/src/guard.rs) is the second process that brings the Windows taskbar back if the main one crashes or is ended.
 
-On 28 December 2026, 2 of 70 scanners on VirusTotal flagged version 0.4.0: Microsoft as `Trojan:Win32/Wacatac.B!ml` and Bkav Pro as `W32.Malware.29BB43AC`. [This is the report](https://www.virustotal.com/gui/file/04f55c32adc5156373c1da46bef052d20d9695b43cbcbdeec0acdf6d2ff8a8e1). These look like false alarms. The file has been reported to Microsoft, which is still checking it. Until that is done, Windows may block or delete the download on some PCs. [Version 0.3.1](https://github.com/Karim-Khiami/tidebar-downloads/releases/tag/v0.3.1) had 0 of 70, but it doesn't update itself.
+### Why two virus scanners flag 0.4.0
+
+On 28 December 2026, 2 of 70 scanners on VirusTotal flagged version 0.4.0. [This is the report](https://www.virustotal.com/gui/file/04f55c32adc5156373c1da46bef052d20d9695b43cbcbdeec0acdf6d2ff8a8e1). We think both are false alarms:
+
+- Microsoft calls it `Trojan:Win32/Wacatac.B!ml`. The `!ml` at the end usually means that a machine-learning model made a guess. We reported it to Microsoft, which is still checking the file.
+- Bkav Pro calls it `W32.Malware.29BB43AC`. That is the word malware with a number, and it names no known virus.
+
+Tidebar does some things that malware does too. It listens for the Windows key and Alt+Tab, starts with Windows and updates itself. The file is also new and has no signature yet, so Windows can't tell who made it. We are working on signing it.
+
+Until then, Windows Defender can block or delete it. That happened on our own PC, two minutes after we installed 0.4.0. The name there was `Trojan:Script/Wacatac.B!ml`. Please don't turn off your virus scanner for Tidebar. If you prefer to wait, [version 0.3.1](https://github.com/Karim-Khiami/tidebar-downloads/releases/tag/v0.3.1) had 0 of 70, but it doesn't update itself.
 
 ## Build it
 
