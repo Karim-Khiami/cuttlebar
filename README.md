@@ -30,13 +30,15 @@ These are the places to look at first:
 
 ### What virus scanners say
 
-On 29 December 2026, 2 of 69 scanners on VirusTotal flagged version 0.7.0. [This is the report](https://www.virustotal.com/gui/file/09f19ac8553148d08ba28b182b04e09a24e1436475594d376475f594cbcc51fb). Bkav Pro calls the file `W32.Malware.343B4CEA`, which is the word malware with a number and names no known virus. Microsoft calls it `Trojan:Win32/Wacatac.B!ml`, where `!ml` usually means that a machine-learning model made a guess. We think that both are false alarms.
+We built 0.5.0 and 0.7.0 from the code in these projects, and there is no malware in either of them.
 
-Microsoft gave 0.4.0, 0.4.1 and 0.5.0 the same name, and it found nothing in 0.6.0. On our own PC, Windows Defender deleted 0.4.0 two minutes after we installed it, and 0.5.0 after three hours. The name there was `Trojan:Script/Wacatac.B!ml`. The Windows taskbar came back both times. We reported both files to Microsoft. Its analysts checked them and answered that they are "not malware", and that the detection was removed. We are asking them to check 0.7.0 too.
+Version 0.5.0 passed Microsoft's check. Microsoft's scanner had flagged it by mistake, so we sent the file in. The answer was "Not malware", and Microsoft removed the detection. [This is the answer](docs/microsoft.png), with our email address covered. On VirusTotal, [1 of 70 scanners still flags 0.5.0](https://www.virustotal.com/gui/file/a066e442fa70cc3ce33f561f15e12136e9056e40a6d8ad651ec504a505a66cae). That is Bkav Pro. Microsoft's scanner finds nothing in it now.
 
-The same can happen with this version. Cuttlebar does some things that malware does too. It listens for the Windows key and Alt+Tab, starts with Windows and downloads its own updates. The file is also new and has no signature yet, so Windows can't tell who made it. We are working on signing it.
+Version 0.7.0 is the newest one, and Microsoft is still checking it. We sent it in on 29 December 2026. On that day, [2 of 69 scanners flagged it](https://www.virustotal.com/gui/file/09f19ac8553148d08ba28b182b04e09a24e1436475594d376475f594cbcc51fb). Bkav Pro calls the file `W32.Malware.343B4CEA`, which is the word malware with a number and names no known virus. Microsoft calls it `Trojan:Win32/Wacatac.B!ml`, the same name that it first gave 0.5.0. The `!ml` usually means that a machine-learning model made a guess. We think that both are false alarms.
 
-Please don't turn off your virus scanner for Cuttlebar. If you prefer an older version, [0.6.0](https://github.com/Karim-Khiami/cuttlebar/releases/tag/v0.6.0) had 1 of 69, and [0.3.1](https://github.com/Karim-Khiami/tidebar-downloads/releases/tag/v0.3.1) had 0 of 70, but it doesn't update itself.
+Until Microsoft answers, Windows Defender may delete 0.7.0. It did that on our own PC with 0.4.0 and 0.5.0, before Microsoft cleared them. The name there was `Trojan:Script/Wacatac.B!ml`. The Windows taskbar came back both times. Cuttlebar does some things that malware does too: it listens for the Windows key and Alt+Tab, starts with Windows and downloads its own updates. The file is also new and has no signature yet, so Windows can't tell who made it. We are working on signing it.
+
+Please don't turn off your virus scanner for Cuttlebar. If you would like to wait for Microsoft's answer, take [0.5.0](https://github.com/Karim-Khiami/tidebar-downloads/releases/tag/v0.5.0) for now. It still has the old name Tidebar, and its notice about 0.7.0 can wait until then.
 
 ## Build it
 

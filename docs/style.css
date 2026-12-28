@@ -100,6 +100,11 @@ figcaption b { display: block; color: #fff; font-size: 19px; }
 .check figure a { display: block; border-radius: 18px; overflow: clip; box-shadow: 0 16px 40px rgb(60 30 0 / 0.3); }
 .check figure img { width: 100%; height: auto; max-height: none; aspect-ratio: 1280 / 690; object-position: 0 0; border-radius: 0; }
 .check figcaption { color: var(--ink); }
+.proof { display: grid; gap: 40px; }
+.check .answer a { border-radius: 12px; }
+.check .answer a + a { margin-top: 12px; }
+.check .answer img { aspect-ratio: 750 / 302; }
+.check .answer a + a img { aspect-ratio: 750 / 64; }
 .private { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(28px, 5vw, 72px); margin-top: 40px; font-size: 18px; }
 
 #download .split { align-items: start; }

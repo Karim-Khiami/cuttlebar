@@ -89,17 +89,24 @@
   <div class="split check">
     <div>
       <h2>Is it safe?</h2>
-      <p>You can check that yourself. All of the code is on GitHub under the MIT licence, so anyone can read it, change it and build the program from it.</p>
-      <p>The download was also sent to VirusTotal, which runs it past many virus scanners. On 29 December 2026, 2 of 69 flagged version 0.7.0. Bkav Pro calls it W32.Malware.343B4CEA, which is the word malware with a number and names no known virus. Microsoft calls it Trojan:Win32/Wacatac.B!ml, where "!ml" usually means that a machine-learning model made a guess. We think that both are false alarms.</p>
-      <p>Microsoft gave 0.4.0, 0.4.1 and 0.5.0 the same name, and it found nothing in 0.6.0. On our own PC, Windows Defender deleted 0.4.0 two minutes after we installed it, and 0.5.0 after three hours. The Windows taskbar came back both times. We reported both files to Microsoft. Its analysts checked them and answered that they are "not malware", and that the detection was removed. We are asking them to check 0.7.0 too.</p>
-      <p>The same can happen with this version. Cuttlebar does some things that malware does too. It listens for the Windows key and Alt+Tab, starts with Windows and downloads its own updates. The file is also new and has no signature yet, so Windows can't tell who made it. We are working on signing it.</p>
-      <p>Please don't turn off your virus scanner for Cuttlebar. If you prefer an older version, <a href="https://github.com/Karim-Khiami/cuttlebar/releases/tag/v0.6.0">0.6.0</a> had 1 of 69, and <a href="https://github.com/Karim-Khiami/tidebar-downloads/releases/tag/v0.3.1">0.3.1</a> had 0 of 70, but it doesn't update itself.</p>
-      <p class="get"><a class="button dark" href="https://github.com/Karim-Khiami/cuttlebar">Read the code on GitHub</a> <a href="https://www.virustotal.com/gui/file/09f19ac8553148d08ba28b182b04e09a24e1436475594d376475f594cbcc51fb">Open the full scan report</a></p>
+      <p>You can check that yourself. All of the code is on GitHub under the MIT licence, so anyone can read it, change it and build the program from it. We built 0.5.0 and 0.7.0 from that code, and there is no malware in either of them.</p>
+      <p><b>Version 0.5.0 passed Microsoft's check.</b> Microsoft's scanner had flagged it by mistake, so we sent the file in. The answer was "Not malware", and Microsoft removed the detection. On VirusTotal, which runs a file past many virus scanners, <a href="https://www.virustotal.com/gui/file/a066e442fa70cc3ce33f561f15e12136e9056e40a6d8ad651ec504a505a66cae">1 of 70 still flags 0.5.0</a>. That is Bkav Pro. Microsoft's scanner finds nothing in it now.</p>
+      <p><b>Version 0.7.0 is the newest one, and Microsoft is still checking it.</b> We sent it in on 29 December 2026. On that day, <a href="https://www.virustotal.com/gui/file/09f19ac8553148d08ba28b182b04e09a24e1436475594d376475f594cbcc51fb">2 of 69 flagged it</a>. Bkav Pro calls it W32.Malware.343B4CEA, which is the word malware with a number and names no known virus. Microsoft calls it Trojan:Win32/Wacatac.B!ml, the same name that it first gave 0.5.0. The "!ml" usually means that a machine-learning model made a guess. We think that both are false alarms.</p>
+      <p>Until Microsoft answers, Windows Defender may delete 0.7.0. It did that on our own PC with 0.4.0 and 0.5.0, before Microsoft cleared them. The Windows taskbar came back both times. Cuttlebar does some things that malware does too: it listens for the Windows key and Alt+Tab, starts with Windows and downloads its own updates. The file is also new and has no signature yet, so Windows can't tell who made it. We are working on signing it.</p>
+      <p>Please don't turn off your virus scanner for Cuttlebar. If you would like to wait for Microsoft's answer, take <a href="https://github.com/Karim-Khiami/tidebar-downloads/releases/tag/v0.5.0">0.5.0</a> for now. It still has the old name Tidebar, and its notice about 0.7.0 can wait until then.</p>
+      <p class="get"><a class="button dark" href="https://github.com/Karim-Khiami/cuttlebar">Read the code on GitHub</a></p>
     </div>
+    <div class="proof">
+    <figure class="answer">
+      <a href="microsoft.png"><img src="microsoft.png" width="750" height="302" loading="lazy" alt="Microsoft's answer about tidebar.exe. Status: Completed. The submitted files do not meet our criteria for malware or potentially unwanted applications. The detection has been removed."></a>
+      <a href="microsoft-result.png"><img src="microsoft-result.png" width="750" height="64" loading="lazy" alt="The result in Microsoft's table. tidebar.exe, final determination: Not malware. Cloud and client: No malware detected."></a>
+      <figcaption>Two parts of Microsoft's page about version 0.5.0, which was still called tidebar.exe. We covered our email address.</figcaption>
+    </figure>
     <figure data-scan="09f19ac8553148d08ba28b182b04e09a24e1436475594d376475f594cbcc51fb">
       <a href="https://www.virustotal.com/gui/file/09f19ac8553148d08ba28b182b04e09a24e1436475594d376475f594cbcc51fb"><picture><source media="(max-width: 700px)" srcset="scan-phone.jpg" width="975" height="1073"><img src="scan.jpg" width="1280" height="800" loading="lazy" alt="The page of VirusTotal for cuttlebar.exe: 2 of 69 security vendors flagged this file as malicious, Bkav Pro and Microsoft"></picture></a>
       <figcaption>The result on virustotal.com for version 0.7.0. The long number is the SHA-256 of the download below.</figcaption>
     </figure>
+    </div>
   </div>
   <h2 class="next">You always get the Windows taskbar back</h2>
   <div class="cases">
@@ -131,7 +138,7 @@
     </div>
     <div class="facts">
       <h3>Before you open it</h3>
-      <p>Two virus scanners flag this version. One of them is Microsoft's, so Windows Defender may delete it. <a href="#safe">Read why first</a>.</p>
+      <p>Two virus scanners flag this version. One of them is Microsoft's, so Windows Defender may delete it. Microsoft has cleared 0.5.0 and is still checking 0.7.0. <a href="#safe">See the proof and read why</a>.</p>
       <p>The file isn't signed yet, so Windows shows a warning about an unknown publisher. To check that you have the right file, compare its SHA-256 with this one:</p>
       <pre><code data-sum>09f19ac8553148d08ba28b182b04e09a24e1436475594d376475f594cbcc51fb</code></pre>
       <pre><code>Get-FileHash .\cuttlebar.exe</code></pre>
