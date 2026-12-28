@@ -35,8 +35,10 @@ def large():
     return next((p for p in parts(bar) if p[3] - p[1] > 100 * dip), None)
 
 
-strip = at_top()
-check("the strip has two islands and the bar one less", len(strip) == 2 and len(low()) == 4, parts(bar))
+place = wintypes.RECT()
+user32.GetWindowRect(user32.GetForegroundWindow(), ctypes.byref(place))
+if place.left <= 24 * dip and place.top <= before[1][1] + 17 * dip and place.right > width / 2:
+    check("the strip isn't over the window that was in front", not at_top(), at_top())
 corner = [p for p in low() if p[2] == width]
 check("only a tiny corner listens for the note", len(corner) == 1 and corner[0][2] - corner[0][0] < 10 * dip, corner)
 style = user32.GetWindowLongPtrW(desk, -20)
@@ -54,18 +56,6 @@ while window:
 user32.GetShellWindow.restype = wintypes.HWND
 check("the desktop lies below them", user32.GetShellWindow() in below, f"{len(below)} windows")
 check("all windows lie above them", user32.GetForegroundWindow() in above, f"{len(above)} windows")
-name = strip[0]
-click(bar, name[0] + 20 * dip, (name[1] + name[3]) / 2)
-menu = until(large)
-check("the name at the top opens a menu below it", menu is not None and menu[1] >= name[3], menu)
-click(bar, name[0] + 20 * dip, (name[1] + name[3]) / 2)
-check("a second click closes it", until(lambda: large() is None))
-clock = strip[1]
-click(bar, clock[2] - 30 * dip, (clock[1] + clock[3]) / 2)
-opened = until(large)
-check("the clock at the top opens the calendar below it", opened is not None and opened[1] >= clock[3], opened)
-click(bar, clock[2] - 30 * dip, (clock[1] + clock[3]) / 2)
-check("and closes it", until(lambda: large() is None))
 if until(idle, 25):
     front = user32.GetForegroundWindow()
     # With pretended clicks, Windows lets the bar change the focus only until it had it itself.
@@ -76,6 +66,21 @@ if until(idle, 25):
     time.sleep(0.4)
     click(bar, low()[1][2] - 4 * dip - slot / 2, middle)  # Brings it to the front.
     check("a click on the icon brings the window to the front", until(lambda: user32.GetForegroundWindow() == window, 2))
+    until(lambda: len(at_top()) >= 2, 2)
+    strip = at_top()
+    check("the strip has two islands and the bar one less", len(strip) == 2 and len(low()) == 4, parts(bar))
+    name = strip[0]
+    click(bar, name[0] + 20 * dip, (name[1] + name[3]) / 2)
+    menu = until(large)
+    check("the name at the top opens a menu below it", menu is not None and menu[1] >= name[3], menu)
+    click(bar, name[0] + 20 * dip, (name[1] + name[3]) / 2)
+    check("a second click closes it", until(lambda: large() is None))
+    clock = strip[1]
+    click(bar, clock[2] - 30 * dip, (clock[1] + clock[3]) / 2)
+    opened = until(large)
+    check("the clock at the top opens the calendar below it", opened is not None and opened[1] >= clock[3], opened)
+    click(bar, clock[2] - 30 * dip, (clock[1] + clock[3]) / 2)
+    check("and closes it", until(lambda: large() is None))
     # --only looks at the title, so the icon goes away when the bar hears about the change.
     count = lambda: round((low()[1][2] - low()[1][0]) / slot)
     time.sleep(0.6)  # The list is read after a new window came to the front.
@@ -103,13 +108,19 @@ if until(idle, 25):
         moved = until(lambda: round_ones() is None and any(p[2] == width and p[1] < 60 * dip for p in parts(bar)), 2)
         check("the round buttons follow it", moved, parts(bar))
         time.sleep(0.5)
-        # In --try the strip covers the buttons of a maximized window, so this uses its menu.
-        name = at_top()[0]
-        click(bar, name[0] + 20 * dip, (name[1] + name[3]) / 2)
-        menu = until(large)
-        above = min(p[1] for p in parts(bar) if (p[0], p[2]) == (menu[0], menu[2]) and p[1] > name[3])
-        click(bar, (menu[0] + menu[2]) / 2, above + (6 + 34 + 17) * dip)
-        check("'Restore' in the strip's menu makes it small again", until(lambda: not user32.IsZoomed(window), 2), (name, menu, parts(bar)))
+        # --try reserves no room, so the strip has to make way for the window.
+        user32.GetWindowRect(window, ctypes.byref(place))
+        islands = [p for p in at_top() if p[2] - p[0] < 260 * dip and p != round_ones() and p[2] < place.right - 20 * dip]
+        check("the strip leaves the place to the maximized window", not islands, parts(bar))
+        across = [int(place.left + (place.right - place.left) * part) for part in (0.02, 0.1, 0.3, 0.5, 0.7)]
+        owners = [user32.WindowFromPoint(wintypes.POINT(x, int(place.top + 24 * dip))) for x in across]
+        check("its title belongs to it again", all(o == window for o in owners), owners)
+        check("the clock is on the bar meanwhile, with the way to Quit", len(low()) == 5, low())
+        row = until(lambda: next((p for p in at_top() if p[2] > width - 30 * dip), None), 2)
+        check("its own buttons are the only thing up there", row is not None and len(at_top()) == 1, at_top())
+        click(bar, (row[0] + row[2]) / 2, (row[1] + row[3]) / 2)
+        check("the middle one makes it small again", until(lambda: not user32.IsZoomed(window), 2), row)
+        check("and the strip comes back", until(lambda: len(at_top()) >= 2, 2), parts(bar))
         time.sleep(0.6)
         user32.GetWindowRect(window, ctypes.byref(place))
         row = until(round_ones, 2) or sys.exit(f"no round buttons: {parts(bar)}, in front: {user32.GetForegroundWindow() == window}")

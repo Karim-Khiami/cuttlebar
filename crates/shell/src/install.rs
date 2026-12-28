@@ -9,7 +9,7 @@ use bar_core::cli::{Mode, command_line, join_arguments};
 use bar_platform::autostart::{self, RunKey};
 use bar_platform::registry::{self, Value};
 use bar_platform::sync::SingleInstance;
-use bar_platform::{crash, log, shortcut};
+use bar_platform::{crash, files, log, shortcut};
 
 use crate::paths::Paths;
 use crate::{Outcome, restore, switching, update};
@@ -63,7 +63,7 @@ impl Places {
             // Only the content, like every installer. A copy would also take along
             // the mark of a downloaded file, and Windows would ask at every login.
             fs::read(&paths.program).and_then(|all| fs::write(&new, all)).map_err(fail)?;
-            fs::rename(&new, &self.program).map_err(fail)?;
+            files::replace(&new, &self.program).map_err(fail)?;
         }
         fs::create_dir_all(&self.menu).map_err(|e| format!("the Start menu: {e}"))?;
         for (name, args, description) in Self::shortcuts() {

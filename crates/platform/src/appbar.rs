@@ -44,10 +44,16 @@ pub struct Wish {
 }
 type Strips = Arc<Mutex<Vec<(Wish, PixelRect)>>>;
 
+enum Order {
+    Have(Vec<Wish>),
+    /// A new Explorer doesn't know what the last one had agreed to.
+    AskAgain,
+}
+
 /// Gives everything back when it is dropped. Explorer also does that itself
 /// when the process ends.
 pub struct Reservation {
-    wishes: Option<Sender<Vec<Wish>>>,
+    orders: Option<Sender<Order>>,
     thread_id: u32,
     thread: Option<JoinHandle<()>>,
     strips: Strips,
@@ -56,7 +62,7 @@ pub struct Reservation {
 impl Reservation {
     /// `Event::DisplayChanged` says that there is something new in `strip_on`.
     pub fn start(notifier: Notifier) -> Result<Self> {
-        let (wishes, incoming) = channel();
+        let (orders, incoming) = channel();
         let (ready, started) = channel();
         let strips = Strips::default();
         let shared = strips.clone();
@@ -66,12 +72,21 @@ impl Reservation {
             run(incoming, shared, notifier);
         });
         let thread_id = started.recv().map_err(|_| "the thread for reserved space ended")?;
-        Ok(Self { wishes: Some(wishes), thread_id, thread: Some(thread), strips })
+        Ok(Self { orders: Some(orders), thread_id, thread: Some(thread), strips })
     }
 
     pub fn wish(&self, wishes: Vec<Wish>) {
-        if let Some(sender) = &self.wishes {
-            let _ = sender.send(wishes);
+        self.order(Order::Have(wishes));
+    }
+
+    /// Explorer started again and has forgotten all reserved places.
+    pub fn ask_again(&self) {
+        self.order(Order::AskAgain);
+    }
+
+    fn order(&self, order: Order) {
+        if let Some(sender) = &self.orders {
+            let _ = sender.send(order);
             self.wake();
         }
     }
@@ -92,7 +107,7 @@ impl Reservation {
 
 impl Drop for Reservation {
     fn drop(&mut self) {
-        self.wishes = None;
+        self.orders = None;
         self.wake();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -110,14 +125,21 @@ thread_local! {
     static MOVED: RefCell<bool> = const { RefCell::new(false) };
 }
 
-fn run(incoming: Receiver<Vec<Wish>>, shared: Strips, notifier: Notifier) {
+fn run(incoming: Receiver<Order>, shared: Strips, notifier: Notifier) {
     let mut strips: Vec<Strip> = Vec::new();
     let mut message = MSG::default();
     loop {
         let mut changed = MOVED.take();
+        let mut again = false;
         loop {
             match incoming.try_recv() {
-                Ok(wishes) => {
+                Ok(Order::AskAgain) => {
+                    let wishes: Vec<_> = strips.iter().map(|s| s.wish).collect();
+                    strips.drain(..).for_each(remove);
+                    strips = wishes.into_iter().filter_map(add).collect();
+                    (changed, again) = (true, true);
+                }
+                Ok(Order::Have(wishes)) => {
                     if strips.iter().map(|s| s.wish).ne(wishes.iter().copied()) {
                         strips.drain(..).for_each(remove);
                         strips = wishes.into_iter().filter_map(add).collect();
@@ -134,7 +156,7 @@ fn run(incoming: Receiver<Vec<Wish>>, shared: Strips, notifier: Notifier) {
         if changed {
             let new: Vec<_> = strips.iter().map(|s| (s.wish, claim(s))).collect();
             let mut old = shared.lock().unwrap_or_else(PoisonError::into_inner);
-            if *old != new {
+            if *old != new || again {
                 log::write(&format!("reserved: {new:?}"));
                 *old = new;
                 drop(old);
@@ -227,4 +249,47 @@ unsafe extern "system" fn procedure(
     }
     // SAFETY: passes on exactly what Windows gave us.
     unsafe { DefWindowProcW(window, message, wparam, lparam) }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use windows::Win32::UI::HiDpi::{
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
+    };
+
+    use super::*;
+    use crate::monitor;
+
+    #[test]
+    #[ignore = "reserves 4 pixels at the upper edge of the screen for a moment"]
+    fn explorer_keeps_a_place_free_also_after_asking_again() {
+        // SAFETY: only changes how this test program counts pixels.
+        unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }
+            .unwrap();
+        let place = || monitor::primary().unwrap();
+        let before = place();
+        let until = |what: &str, done: &dyn Fn() -> bool| {
+            let start = Instant::now();
+            while !done() {
+                assert!(start.elapsed() < Duration::from_secs(5), "{what}: {:?}", place().work);
+                thread::sleep(Duration::from_millis(5));
+            }
+            println!("{what} after {:?}", start.elapsed());
+        };
+        let taken = || place().work.y == before.work.y + 4;
+        let space = Reservation::start(crate::window::Notifier::nobody()).unwrap();
+        let wish = Wish { monitor: before.whole, side: Side::Top, height: 4 };
+        space.wish(vec![wish]);
+        until("agreed", &|| space.strip_on(before.whole, Side::Top).is_some());
+        until("free", &taken);
+        let strip = space.strip_on(before.whole, Side::Top).unwrap();
+        assert!(place().work.y >= strip.y + strip.height, "{strip:?}");
+        space.ask_again();
+        thread::sleep(Duration::from_millis(400));
+        until("free again", &taken);
+        drop(space);
+        until("given back", &|| place().work == before.work);
+    }
 }

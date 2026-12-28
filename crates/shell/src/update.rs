@@ -131,7 +131,7 @@ fn write(file: &Path, content: &[u8]) -> Result<(), String> {
     let part = file.with_extension("part");
     fs::create_dir_all(file.parent().ok_or("the file has no folder")?).map_err(fail)?;
     fs::write(&part, content).map_err(fail)?;
-    fs::rename(&part, file).map_err(fail)
+    files::replace(&part, file).map_err(fail)
 }
 
 /// Deletes what an update has left behind. The note about a refused version stays.

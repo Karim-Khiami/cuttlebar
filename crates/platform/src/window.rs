@@ -73,6 +73,12 @@ pub struct Notifier {
 }
 
 impl Notifier {
+    /// For a test without a main loop.
+    #[cfg(test)]
+    pub(crate) fn nobody() -> Self {
+        Self { window: 0, inbox: Inbox::default() }
+    }
+
     pub fn send(&self, event: Event) {
         self.inbox.lock().unwrap_or_else(PoisonError::into_inner).push_back(event);
         // SAFETY: posting to a window from any thread is allowed. If the window

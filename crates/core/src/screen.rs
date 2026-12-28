@@ -25,18 +25,24 @@ pub struct Front {
 }
 
 impl Front {
+    /// Is a part of it in this place? The desktop is below everything.
+    pub fn reaches(&self, place: PixelRect) -> bool {
+        !self.desktop && self.overlaps(place)
+    }
+
+    fn overlaps(&self, place: PixelRect) -> bool {
+        let (r, p) = (self.rect, place);
+        r.x < p.x + p.width && p.x < r.x + r.width && r.y < p.y + p.height && p.y < r.y + r.height
+    }
+
     /// Does it cover the monitor with this area?
     pub fn covers(&self, monitor: PixelRect) -> bool {
         let (r, m) = (self.rect, monitor);
-        let overlaps = r.x < m.x + m.width
-            && m.x < r.x + r.width
-            && r.y < m.y + m.height
-            && m.y < r.y + r.height;
         let fills = r.x <= m.x
             && r.y <= m.y
             && r.x + r.width >= m.x + m.width
             && r.y + r.height >= m.y + m.height;
-        !self.desktop && ((fills && !self.maximized) || (self.exclusive && overlaps))
+        !self.desktop && ((fills && !self.maximized) || (self.exclusive && self.overlaps(m)))
     }
 }
 

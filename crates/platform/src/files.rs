@@ -1,9 +1,12 @@
 //! Small files that must survive a crash or a power cut.
 
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{self, ErrorKind, Write};
 use std::path::Path;
+use std::thread;
+use std::time::{Duration, Instant};
 
+use windows::Win32::Foundation::ERROR_SHARING_VIOLATION;
 use windows::Win32::Storage::FileSystem::{
     MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
 };
@@ -37,9 +40,56 @@ pub fn write_safely(path: &Path, text: &str) -> Result<()> {
     .map_err(|e| fail("replacing", &e))
 }
 
+/// Puts a finished file in the place of another one. Windows holds a program for
+/// a moment after its end, and so does a virus scanner that looks at it. So this
+/// tries again for a while.
+pub fn replace(new: &Path, old: &Path) -> io::Result<()> {
+    const PATIENCE: Duration = Duration::from_secs(10);
+    let start = Instant::now();
+    loop {
+        match fs::rename(new, old) {
+            Err(e) if is_held(&e) && start.elapsed() < PATIENCE => {
+                thread::sleep(Duration::from_millis(50));
+            }
+            done => return done,
+        }
+    }
+}
+
+fn is_held(error: &io::Error) -> bool {
+    const SHARING_VIOLATION: i32 = ERROR_SHARING_VIOLATION.0 as i32;
+    error.kind() == ErrorKind::PermissionDenied || error.raw_os_error() == Some(SHARING_VIOLATION)
+}
+
 #[cfg(test)]
 mod tests {
+    use std::os::windows::fs::OpenOptionsExt;
+
     use super::*;
+
+    #[test]
+    fn waits_for_a_file_that_somebody_still_holds() {
+        let folder = std::env::temp_dir().join(format!("bar-held-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        let (old, new) = (folder.join("old.exe"), folder.join("new.exe"));
+        fs::write(&old, "old").unwrap();
+        fs::write(&new, "new").unwrap();
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(&old).unwrap();
+        assert!(is_held(&fs::rename(&new, &old).unwrap_err()));
+        let holder = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(300));
+            drop(held);
+        });
+        replace(&new, &old).unwrap();
+        holder.join().unwrap();
+        assert_eq!(fs::read_to_string(&old).unwrap(), "new");
+        assert!(!new.exists());
+        // Something else is an error at once.
+        let start = Instant::now();
+        assert!(replace(&new, &old).is_err());
+        assert!(start.elapsed() < Duration::from_secs(1));
+        fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn writes_replaces_and_leaves_no_temporary_file() {

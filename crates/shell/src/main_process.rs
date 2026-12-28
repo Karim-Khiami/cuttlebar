@@ -281,6 +281,10 @@ fn run_alone(paths: &Paths, mode: Mode, options: &RunOptions) -> Outcome {
                 watch = None;
                 watch = start_watch(mode);
                 report(steps.hide_again());
+                // It also knows nothing of the reserved places.
+                if let Some(space) = &space {
+                    space.ask_again();
+                }
             }
             Command::RestartGuard => {
                 guard_restarts += 1;
@@ -368,9 +372,10 @@ fn report(result: Result<(), String>) {
 /// mode it gets a strip of its own at the edge.
 fn read_screens(mode: Mode, space: Option<&Reservation>) -> Vec<Screen> {
     let describe = |m: monitor::Monitor| {
-        let strip = |side| space.and_then(|s| s.strip_on(m.whole, side)).unwrap_or(m.whole);
+        let strip = |side| space.and_then(|s| s.strip_on(m.whole, side));
+        let top = strip(Side::Top);
         let (above, below) = match mode {
-            Mode::Full => (strip(Side::Top), strip(Side::Bottom)),
+            Mode::Full => (top.unwrap_or(m.whole), strip(Side::Bottom).unwrap_or(m.whole)),
             Mode::Try => (m.work, m.work),
         };
         Screen {
@@ -380,6 +385,8 @@ fn read_screens(mode: Mode, space: Option<&Reservation>) -> Vec<Screen> {
             top: above.y,
             bottom: below.y + below.height,
             owned: mode == Mode::Full,
+            // Explorer can agree and still not keep the place free.
+            room: top.is_some_and(|strip| m.work.y >= strip.y + strip.height),
         }
     };
     monitor::all().into_iter().map(describe).collect()

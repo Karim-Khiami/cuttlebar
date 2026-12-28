@@ -62,6 +62,8 @@ pub struct Screen {
     pub bottom: i32,
     /// The places above the strip and under the bar are reserved for them.
     pub owned: bool,
+    /// Maximized windows leave the place of the strip free.
+    pub room: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -694,7 +696,8 @@ impl State {
         });
         nodes.extend(below.0);
         let bar_begins = nodes.len();
-        bar.nodes(&self.content(), &self.palette, pointer, &*self.measure, &mut nodes);
+        let content = self.content(bar.strip.is_some());
+        bar.nodes(&content, &self.palette, pointer, &*self.measure, &mut nodes);
         if self.away {
             // It slides below the edge. Only a thin line there still listens.
             let area = area(place);
@@ -706,7 +709,7 @@ impl State {
             input = vec![DipRect::new(area.left, area.bottom - 2.0, area.right - area.left, 2.0)];
         }
         if let Some(strip) = &bar.strip {
-            strip.nodes(&self.content(), &self.palette, pointer, &*self.measure, &mut nodes);
+            strip.nodes(&content, &self.palette, pointer, &*self.measure, &mut nodes);
             input.extend(strip.input());
         }
         input.extend(below.1);
@@ -816,10 +819,26 @@ impl State {
         self.game.is_some() || self.screens.get(screen).is_some_and(covers)
     }
 
-    fn content(&self) -> BarContent<'_> {
+    /// Without room of its own, the strip would lie on the close button of a
+    /// maximized window. So it goes away while the window in front reaches under
+    /// it, and the clock moves down to the bar.
+    fn has_strip(&self, place: &Screen) -> bool {
+        // A maximized window on the next monitor sticks out to this one by the
+        // width of its invisible border. That doesn't count.
+        let (border, middle) = (to_pixels(24.0, place.dpi), to_pixels(STRIP / 2.0, place.dpi));
+        let line = PixelRect {
+            x: place.whole.x + border,
+            y: place.top + middle,
+            width: place.whole.width - 2 * border,
+            height: 1,
+        };
+        self.settings.top_strip && (place.room || !self.front.reaches(line))
+    }
+
+    fn content(&self, top: bool) -> BarContent<'_> {
         let front = self.front_window();
         BarContent {
-            top: self.settings.top_strip,
+            top,
             front: front.map(|(app, window)| (app.name.as_str(), window.title.as_str())),
             apps: &self.apps.list,
             active: self.front.window,
@@ -863,8 +882,10 @@ impl State {
 
     fn set_screens(&mut self, screens: Vec<Screen>) {
         self.face = self.pill.face(self.now);
-        let content = self.content();
-        let layout = |s: Screen| (s, Bar::layout(&content, self.style, area(&s), &*self.measure));
+        let layout = |s: Screen| {
+            let content = self.content(self.has_strip(&s));
+            (s, Bar::layout(&content, self.style, area(&s), &*self.measure))
+        };
         let screens = screens.into_iter().map(layout).collect();
         self.screens = screens;
     }
@@ -1624,6 +1645,7 @@ mod tests {
         top: 0,
         bottom: 1200,
         owned: false,
+        room: false,
     };
     const SECOND: Screen = Screen {
         whole: PixelRect { x: 1920, y: 0, width: 2560, height: 1440 },
@@ -1632,6 +1654,7 @@ mod tests {
         top: 0,
         bottom: 1440,
         owned: false,
+        room: false,
     };
 
     fn start(mode: Mode, trial: bool) -> (State, Vec<Command>) {
@@ -2704,6 +2727,7 @@ mod tests {
         let settings = Settings { top_strip: true, ..state.settings.clone() };
         let commands = state.handle(Event::Settings(Box::new(settings)), 0);
         assert!(commands.contains(&Command::ReadScreens), "the strip needs room");
+        state.handle(Event::Screens(vec![Screen { room: true, ..SCREEN }]), 0);
         state.handle(Event::Windows(vec![window(1, "c:\\pin1.exe"), window(2, "c:\\new.exe")]), 0);
         state.handle(front(2), 0);
         let name = middle(state.place_of(0, Target::Window).unwrap());
@@ -2722,6 +2746,43 @@ mod tests {
         let rows = &state.menu.as_ref().unwrap().menu.rows;
         assert!(!rows.is_empty());
         assert!(!rows.iter().any(|r| matches!(r, Row::Item(t, _) if t == "Close")));
+    }
+
+    #[test]
+    fn the_strip_never_lies_on_the_buttons_of_a_window() {
+        let (mut state, _) = start(Mode::Full, false);
+        let settings = Settings { top_strip: true, ..state.settings.clone() };
+        state.handle(Event::Settings(Box::new(settings)), 0);
+        let has_strip = |state: &State, screen: usize| state.screens[screen].1.strip.is_some();
+        assert!(has_strip(&state, 0) && has_strip(&state, 1));
+
+        // As Windows does it: the invisible borders are outside of the monitor.
+        let rect = PixelRect { x: -10, y: -10, width: 1940, height: 1160 };
+        let large = Front { window: 1, rect, maximized: true, ..Default::default() };
+        state.handle(Event::Front(large), 0);
+        assert!(!has_strip(&state, 0), "its close button is there");
+        assert!(has_strip(&state, 1), "the other monitor has nothing there");
+        let clock = state.place_of(0, Target::Clock).unwrap();
+        assert!(clock.y > 800.0, "the clock is on the bar, and with it the way to Quit");
+        assert!(state.view(0).unwrap().input.iter().all(|r| r.y > 800.0));
+
+        // Half of the screen is not maximized, but its buttons are there too.
+        let rect = PixelRect { x: 960, y: 0, width: 960, height: 1100 };
+        let half = Front { window: 1, rect, ..Default::default() };
+        state.handle(Event::Front(half), 0);
+        assert!(!has_strip(&state, 0));
+        let rect = PixelRect { x: 100, y: 300, width: 900, height: 600 };
+        state.handle(Event::Front(Front { window: 1, rect, ..Default::default() }), 0);
+        assert!(has_strip(&state, 0), "nothing is under it any more");
+        let desktop = Front { window: 3, rect: SCREEN.whole, desktop: true, ..Default::default() };
+        state.handle(Event::Front(desktop), 0);
+        assert!(has_strip(&state, 0));
+
+        // With room of its own it stays above a maximized window.
+        let screens = vec![Screen { room: true, ..SCREEN }, SECOND];
+        state.handle(Event::Screens(screens), 0);
+        state.handle(Event::Front(large), 0);
+        assert!(has_strip(&state, 0));
     }
 
     #[test]

@@ -334,11 +334,17 @@ pub fn start_installed(paths: &Paths) -> Result<(), String> {
     let is_switch = real.load_record().is_none() && real.find_other().is_some();
     // Closing the other shell takes a while too.
     real.start_and_wait(&["--start", "--i-am-supervised"], Duration::from_secs(60))?;
-    if !is_switch && real.load_record().is_none() {
+    if !is_switch && is_free(real.find_other().as_ref()) {
         let entry = real.own_autostart();
         real.write_autostart(&entry)?;
     }
     Ok(())
+}
+
+/// May this app start at login? Not beside the other shell. A record of the
+/// switch says nothing about it: a virus scanner can delete the entry later.
+fn is_free(other: Option<&SwitchRecord>) -> bool {
+    other.is_none_or(|other| other.autostart.is_none())
 }
 
 /// For updates: starts the bar, and it has to stay for a while.
@@ -399,6 +405,20 @@ pub fn keep(paths: &Paths) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_one_shell_starts_at_login() {
+        let entry = AutostartEntry { name: "Shell".into(), value: "a.exe".into(), expand: false };
+        let other = |autostart| SwitchRecord {
+            version: SwitchRecord::VERSION,
+            shell_path: "a.exe".into(),
+            was_running: false,
+            autostart,
+        };
+        assert!(is_free(None));
+        assert!(is_free(Some(&other(None))));
+        assert!(!is_free(Some(&other(Some(entry)))));
+    }
 
     #[test]
     fn finds_the_program_in_a_login_entry() {

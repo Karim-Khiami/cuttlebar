@@ -56,6 +56,7 @@ pub fn command(
         top: 0,
         bottom: monitor.whole.height,
         owned: true,
+        room: true,
     };
     let mut settings = if plain { Settings::default() } else { paths.settings() };
     settings.style = style.unwrap_or(settings.style);
