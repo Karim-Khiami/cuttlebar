@@ -27,6 +27,7 @@ use bar_core::state::{Command, Event, Look, MouseButton, Request, Screen, Setup,
 use bar_core::style::{Style, StyleName};
 use bar_core::theme::Theme;
 use bar_core::titles::Can;
+use bar_core::update::{Found, Version};
 use bar_core::weather::Weather;
 use bar_core::web::Engine;
 use bar_platform::com::Com;
@@ -303,6 +304,9 @@ impl Sample {
             let files = ["Physics notes.pdf", "Holiday plan.html", "Timetable.pdf"].map(file);
             state.handle(Event::Recent { app: 2, files: files.into() }, 0);
             state.handle(Event::Moved { screen: 0, x, y: y - 190.0 }, 0);
+        } else if view == ViewName::Update {
+            let new = Version::parse("9.9.9").expect("three numbers");
+            state.handle(Event::Update(Found::Ready(new)), 0);
         } else if view == ViewName::Preview {
             let (x, y) = place(&state, 2).ok_or("there is no app to point at")?;
             state.handle(Event::Moved { screen: 0, x, y }, 0);
@@ -344,6 +348,7 @@ impl Sample {
             ViewName::Extras => Some(Group::Extras),
             ViewName::Web => Some(Group::Start),
             ViewName::Shortcuts => Some(Group::Keys),
+            ViewName::BarPage => Some(Group::Bar),
             _ => None,
         } {
             let status = state.place_of(0, Target::Status).ok_or("there is no status")?;
@@ -533,5 +538,5 @@ fn local(zone: &str, day: u8, hour: u16, offset: i32) -> Option<Local> {
 
 fn window(handle: isize, exe: String, app_id: Option<String>) -> WindowInfo {
     let title = "A window with a rather long title that doesn't fit into the menu".into();
-    WindowInfo { handle, title, app_id, exe, minimized: false, calling: false }
+    WindowInfo { handle, title, app_id, exe, minimized: false, full: None, calling: false }
 }

@@ -1,7 +1,8 @@
-//! Updating by itself. The running bar looks for a signed offer, puts the new
-//! program next to its settings and starts it with `--update`. The new program
-//! closes the bar and takes its place. If its own bar doesn't come up and stay,
-//! it puts the old one back and remembers not to try that version again.
+//! Updates. The running bar looks for a signed offer and puts the new program next
+//! to its settings. After a click on Update, it starts that one with `--update`.
+//! The new program closes the bar and takes its place. If its own bar doesn't come
+//! up and stay, it puts the old one back and remembers not to offer that version
+//! again.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -15,7 +16,7 @@ use bar_core::update::{self as rules, Found, Offer, Source, Version};
 use bar_platform::process::{self, Job};
 use bar_platform::sync::SingleInstance;
 use bar_platform::window::Notifier;
-use bar_platform::{away, crash, files, log, net, signed};
+use bar_platform::{crash, files, log, net, signed};
 
 use crate::paths::{Paths, forget};
 use crate::{Outcome, install, restore, switching};
@@ -98,7 +99,7 @@ fn look_now(paths: &Paths, feed: Option<&Path>) -> Result<Found, String> {
         log::write(&format!("version {} is ready", offer.version));
     }
     files::write_safely(&files.offer, &text)?;
-    Ok(Found::Ready)
+    Ok(Found::Ready(offer.version))
 }
 
 /// An offer counts only with the signature of the person who releases.
@@ -156,38 +157,27 @@ pub fn forget_all(paths: &Paths) {
     }
 }
 
-/// Starts the new program if nobody has used the PC for so many minutes. `None`
-/// if somebody does. The new program closes this one.
+/// Starts the new program, which closes this one.
 pub fn begin(
     paths: &Paths,
     mode: Mode,
-    rest: u32,
     feed: Option<&Path>,
     fault: Option<Fault>,
-) -> Option<Found> {
-    if rest > 0 && away::idle_minutes().is_none_or(|idle| idle < rest) {
-        return None;
-    }
+) -> Result<(), String> {
     let files = Files::of(paths);
-    let start = || {
-        // Once more, because the file has been lying there for a while.
-        let offer = checked(&String::from_utf8_lossy(&read(&files.offer)?), feed)?;
-        if offer.version <= Version::own() || !is_the_one(&files.new, &offer) {
-            return Err("the new program isn't the one that was signed any more".to_string());
-        }
-        log::write(&format!("updating from {} to {}", Version::own(), offer.version));
-        let args = UpdateArgs { target: paths.program.clone(), mode, version: offer.version };
-        let mut args = args.to_args();
-        if fault == Some(Fault::Update) {
-            args.extend(["--fault".into(), "crash".into()]);
-        }
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        process::start(&files.new, &paths.arguments(&args), Job::Leave)
-    };
-    if let Err(why) = start() {
-        log::write(&format!("updating: {why}"));
+    // Once more, because the file has been lying there for a while.
+    let offer = checked(&String::from_utf8_lossy(&read(&files.offer)?), feed)?;
+    if offer.version <= Version::own() || !is_the_one(&files.new, &offer) {
+        return Err("the new program isn't the one that was signed any more".into());
     }
-    Some(Found::Started)
+    log::write(&format!("updating from {} to {}", Version::own(), offer.version));
+    let args = UpdateArgs { target: paths.program.clone(), mode, version: offer.version };
+    let mut args = args.to_args();
+    if fault == Some(Fault::Update) {
+        args.extend(["--fault".into(), "crash".into()]);
+    }
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    process::start(&files.new, &paths.arguments(&args), Job::Leave).map(|_| ())
 }
 
 /// `--update`, inside the new program.

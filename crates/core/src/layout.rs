@@ -8,6 +8,14 @@ pub struct PixelRect {
     pub height: i32,
 }
 
+impl PixelRect {
+    /// Is the middle of the other one in here?
+    pub fn holds(&self, other: Self) -> bool {
+        let (x, y) = (other.x + other.width / 2, other.y + other.height / 2);
+        (self.x..self.x + self.width).contains(&x) && (self.y..self.y + self.height).contains(&y)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct DipRect {
     pub x: f32,

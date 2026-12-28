@@ -337,6 +337,11 @@ impl Watch {
         front.above = self.above.1;
         // While Start has the keyboard, the app in front stays marked.
         if self.sent_front != Some(front) && !is_own(front.window) {
+            // The list says where the maximized windows are.
+            let full = |f: Front| f.maximized.then_some(f.rect);
+            if self.sent_front.and_then(full) != full(front) {
+                self.soon(TIMER_LIST, LIST_DELAY_MS);
+            }
             self.sent_front = Some(front);
             self.notifier.send(Event::Front(front));
         }
@@ -404,6 +409,7 @@ impl Watch {
                     exe: program.0.clone(),
                     // SAFETY: works for any window.
                     minimized: unsafe { IsIconic(*window) }.as_bool(),
+                    full: is_maximized(*window).then(|| outline(*window)),
                     calling: self.calling.contains(&(window.0 as isize)),
                 })
             })
@@ -475,25 +481,32 @@ fn root_owner(window: HWND) -> HWND {
     if root.is_invalid() { window } else { root }
 }
 
-fn describe_front(window: HWND) -> Front {
+fn outline(window: HWND) -> PixelRect {
     let mut r = RECT::default();
+    // SAFETY: works for any window, and `r` is valid for writing.
+    let _ = unsafe { GetWindowRect(window, &mut r) };
+    PixelRect { x: r.left, y: r.top, width: r.right - r.left, height: r.bottom - r.top }
+}
+
+/// Browsers in full screen stay "maximized" but lose their frame.
+fn is_maximized(window: HWND) -> bool {
+    // SAFETY: both work for any window.
+    let (full, style) = unsafe { (IsZoomed(window), GetWindowLongPtrW(window, GWL_STYLE)) };
+    full.as_bool() && style as u32 & (WS_CAPTION | WS_THICKFRAME).0 != 0
+}
+
+fn describe_front(window: HWND) -> Front {
+    let r = outline(window);
     let mut class = [0u16; 64];
     // SAFETY: all calls work for any window, and the buffers are valid for writing.
     unsafe {
-        let _ = GetWindowRect(window, &mut r);
         GetClassNameW(window, &mut class);
         let class = text(&class);
         let style = GetWindowLongPtrW(window, GWL_STYLE) as u32;
-        let framed = style & (WS_CAPTION | WS_THICKFRAME).0;
         let state = SHQueryUserNotificationState();
         Front {
             window: root_owner(window).0 as isize,
-            rect: PixelRect {
-                x: r.left,
-                y: r.top,
-                width: r.right - r.left,
-                height: r.bottom - r.top,
-            },
+            rect: r,
             buttons: buttons(window, &r, style),
             can: Can {
                 minimize: style & WS_MINIMIZEBOX.0 != 0,
@@ -501,8 +514,7 @@ fn describe_front(window: HWND) -> Front {
             },
             moving: false,
             above: false,
-            // Browsers in full screen stay "maximized" but lose their frame.
-            maximized: IsZoomed(window).as_bool() && framed != 0,
+            maximized: is_maximized(window),
             desktop: window == GetShellWindow() || class == "WorkerW" || class == "Progman",
             exclusive: state.is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN),
         }
@@ -511,7 +523,7 @@ fn describe_front(window: HWND) -> Front {
 
 /// Where minimize, maximize and close are, in pixels of the desktop. Empty for a
 /// window without them.
-fn buttons(window: HWND, outside: &RECT, style: u32) -> PixelRect {
+fn buttons(window: HWND, outside: &PixelRect, style: u32) -> PixelRect {
     if style & WS_CAPTION.0 != WS_CAPTION.0 || style & WS_SYSMENU.0 == 0 {
         return PixelRect::default();
     }
@@ -538,12 +550,12 @@ fn buttons(window: HWND, outside: &RECT, style: u32) -> PixelRect {
             x: if scaled_by_windows {
                 frame.right - (r.right - r.left)
             } else {
-                outside.left + r.left
+                outside.x + r.left
             },
             // A maximized window begins above the visible part.
-            y: frame.top.max(outside.top + r.top),
+            y: frame.top.max(outside.y + r.top),
             width: r.right - r.left,
-            height: outside.top + r.bottom - frame.top.max(outside.top + r.top),
+            height: outside.y + r.bottom - frame.top.max(outside.y + r.top),
         },
         // Browsers and Store apps draw their own, nearly always in the usual place.
         None => {

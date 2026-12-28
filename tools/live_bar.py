@@ -261,7 +261,7 @@ if until(idle, 25):
 
     # A change by hand counts as soon as the settings window opens.
     text = config.read_text(encoding="utf-8")
-    config.write_text(text.replace("auto_hide = false", "auto_hide = true"), encoding="utf-8")
+    config.write_text(text.replace('auto_hide = "never"', 'auto_hide = "always"'), encoding="utf-8")
     opened = open_settings()
     press(749, 31)
     thin = until(lambda: len(parts(bar)) == 1 and parts(bar)[0][3] - parts(bar)[0][1] <= 3 * dip, 3)

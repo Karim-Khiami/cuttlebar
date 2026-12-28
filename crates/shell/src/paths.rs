@@ -10,7 +10,7 @@ use bar_core::guard::GuardNote;
 use bar_core::search::Usage;
 use bar_core::settings::Settings;
 use bar_core::switch::AutostartEntry;
-use bar_platform::{files, log};
+use bar_platform::{files, log, pins};
 
 /// Where the other shell keeps its dock, below `%APPDATA%`.
 const OTHER_DOCK: &str = r"Shell\dock.txt";
@@ -83,6 +83,7 @@ impl Paths {
 
     /// The saved pins, or on the first start the ones from the other shell's
     /// dock. Only the user's own list is read there, nothing of the program.
+    /// Without another shell, they are the ones of the Windows taskbar.
     pub fn pins(&self) -> Vec<Pin> {
         if let Ok(text) = fs::read_to_string(self.pins_file()) {
             return apps::pins_from_text(&text).unwrap_or_else(|why| {
@@ -92,7 +93,8 @@ impl Paths {
         }
         let dock = std::env::var_os("APPDATA").map(|f| PathBuf::from(f).join(OTHER_DOCK));
         let text = dock.and_then(|file| fs::read_to_string(file).ok()).unwrap_or_default();
-        apps::pins_from_other_shell(&text)
+        let pins = apps::pins_from_other_shell(&text);
+        if pins.is_empty() { pins::of_windows() } else { pins }
     }
 
     /// How often each entry was opened through Start.

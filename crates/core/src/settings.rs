@@ -30,6 +30,17 @@ pub enum Degrees {
     Fahrenheit,
 }
 
+/// When the bar goes below the edge of the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Hiding {
+    #[default]
+    Never,
+    /// While a window on its monitor is maximized.
+    Full,
+    Always,
+}
+
 /// Where the widgets are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -183,6 +194,8 @@ macro_rules! settings {
 const ENGINES: Kind =
     Kind::Choice(&[("off", "Off"), ("duckduckgo", "Duck"), ("google", "Google"), ("bing", "Bing")]);
 const PLACES: Kind = Kind::Choice(&[("bar", "At the bar"), ("top", "At the top")]);
+const HIDING: Kind =
+    Kind::Choice(&[("never", "Never"), ("full", "Full windows"), ("always", "Always")]);
 const SIDES: Kind = Kind::Choice(&[("left", "Left"), ("right", "Right")]);
 const DEGREES: Kind = Kind::Choice(&[("celsius", "Celsius"), ("fahrenheit", "Fahrenheit")]);
 const SIZE: Kind = Kind::Number { least: 60, most: 160, step: 5, unit: "%" };
@@ -212,8 +225,8 @@ settings! {
         "Place of the bar", "Where it is on the lower edge of the screen.";
     top_strip: bool = true, Bar, Kind::Switch,
         "Strip at the top", "The app in front with a menu for its window. The clock and the signs move up there.";
-    auto_hide: bool = false, Bar, Kind::Switch,
-        "Hide the bar", "The bar goes away until the pointer touches the lower edge of the screen.";
+    auto_hide: Hiding = Hiding::Never, Bar, HIDING,
+        "Hide the bar", "It comes back when the pointer touches the lower edge. Full windows means only while a window is maximized.";
     previews: bool = true, Bar, Kind::Switch,
         "Window previews", "Rest the pointer on an app to see its windows live.";
     status: bool = true, Bar, Kind::Switch,
@@ -277,7 +290,7 @@ settings! {
     degrees: Degrees = Degrees::Celsius, Extras, DEGREES,
         "Degrees", "The unit of the weather.";
     updates: bool = true, Extras, Kind::Switch,
-        "Updates itself", "Asks GitHub for a new version once a day and after a start. Installs it while nobody uses the PC.";
+        "Look for updates", "Asks GitHub for a new version once a day and after a start. A notice with a button tells you about it.";
     title_buttons: bool = false, Windows, Kind::Switch,
         "Own window buttons", "Draws round buttons over the ones of the window in front. Nothing in the other program is changed.";
     title_skip: Vec<String> = Vec::new(), Windows, Kind::List,
@@ -310,6 +323,7 @@ impl Settings {
         let mut problems = Vec::new();
         for (key, value) in table {
             let shown = value.to_string();
+            let value = renewed(&key, value);
             if !settings.set(&key, value) {
                 problems.push(format!("ignored: {key} = {shown}"));
             }
@@ -378,6 +392,15 @@ impl Settings {
     }
 }
 
+/// A value from an older version, as it is written today.
+fn renewed(key: &str, value: toml::Value) -> toml::Value {
+    match (key, value.as_bool()) {
+        // This was a switch up to 0.4.1.
+        ("auto_hide", Some(on)) => if on { "always" } else { "never" }.into(),
+        _ => value,
+    }
+}
+
 fn take<'de, T: Deserialize<'de>>(value: toml::Value, into: &mut T) -> bool {
     match T::deserialize(value) {
         Ok(value) => {
@@ -424,6 +447,16 @@ mod tests {
         let (settings, problems) = Settings::from_text("style = = 3");
         assert_eq!(settings, Settings::default());
         assert_eq!(problems.len(), 1);
+    }
+
+    #[test]
+    fn a_switch_that_became_a_choice_keeps_its_meaning() {
+        for (old, new) in [("true", Hiding::Always), ("false", Hiding::Never)] {
+            let (settings, problems) = Settings::from_text(&format!("auto_hide = {old}"));
+            assert_eq!((settings.auto_hide, problems), (new, vec![]));
+        }
+        assert_eq!(Settings::from_text("auto_hide = \"full\"").0.auto_hide, Hiding::Full);
+        assert_eq!(Settings::from_text("auto_hide = 1").1.len(), 1);
     }
 
     #[test]

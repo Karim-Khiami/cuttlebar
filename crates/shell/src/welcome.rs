@@ -45,8 +45,8 @@ impl Question {
             Self::Install => format!(
                 "Do you want to put {APP_NAME} {VERSION} on this PC?\n\n\
                  Yes: it is installed for you only and takes the place of the Windows taskbar. \
-                 It also starts when you sign in. It asks GitHub for new versions and updates \
-                 itself, and the settings have a switch for that.\n\n\
+                 It also starts when you sign in. It asks GitHub for new versions and tells you \
+                 about them, and the settings have a switch for that.\n\n\
                  No: it only shows itself beside your normal taskbar, so you can have a look.\n\n\
                  {BACK}"
             ),
@@ -54,8 +54,8 @@ impl Question {
                 "{APP_NAME} is already on this PC. Do you want to replace it with this file, \
                  version {VERSION}?\n\n\
                  The bar is gone for about two seconds. Your settings and pins stay. From now on \
-                 it asks GitHub for new versions and updates itself. The settings have a switch \
-                 for that."
+                 it asks GitHub for new versions and tells you about them. The settings have a \
+                 switch for that."
             ),
             Self::Start => format!(
                 "Do you want to start {APP_NAME}? It takes the place of the Windows taskbar.\n\n\

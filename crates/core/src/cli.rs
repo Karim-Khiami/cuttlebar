@@ -58,8 +58,12 @@ pub enum ViewName {
     Web,
     /// The page of the settings about keys.
     Shortcuts,
+    /// The page of the settings about the bar.
+    BarPage,
     /// The question after a switch from the other shell.
     Prompt,
+    /// The notice about a new version.
+    Update,
 }
 
 impl ViewName {
@@ -89,8 +93,10 @@ impl ViewName {
             "units" => Some(Self::Units),
             "web" => Some(Self::Web),
             "shortcuts" => Some(Self::Shortcuts),
+            "barpage" => Some(Self::BarPage),
             "search" => Some(Self::Search),
             "prompt" => Some(Self::Prompt),
+            "update" => Some(Self::Update),
             _ => None,
         }
     }
@@ -211,8 +217,8 @@ Usage: tidebar.exe [command]
   --licences            Show the licences of what the program is made of.
   --render VIEW FILE    Draw a view into a PNG file. Views: bar, menu, pill, start,
                         search, preview, windows, quick, wifi, sounds, day, settings,
-                        extras, clips, load, top, desk, note, titles, prompt, styles, themes,
-                        timer, units, web, shortcuts.
+                        extras, clips, load, top, desk, note, titles, prompt, update,
+                        barpage, styles, themes, timer, units, web, shortcuts.
 
   --dry-run             With --restore, --switch, --undo, --install, --setup or
                         --uninstall: only say what would happen.

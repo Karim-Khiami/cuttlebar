@@ -1,5 +1,5 @@
-//! Updating by itself: what counts as a new version, when to look for one, and
-//! when to install it. Nothing here goes online.
+//! Updates: what counts as a new version, when to look for one, and when to ask
+//! about it. Nothing here goes online.
 //!
 //! The page of the project has a small file about the newest version, the
 //! offer. It is signed with a key that only the person who releases has, so
@@ -14,6 +14,8 @@ pub const PAGE: &str = "karim-khiami.github.io";
 pub const OFFER: &str = "/tidebar-downloads/update.toml";
 /// Where the program is.
 pub const STORE: &str = "github.com";
+/// For people, if an update doesn't work.
+pub const WEBSITE: &str = "https://karim-khiami.github.io/tidebar-downloads/";
 
 /// The public half of the key of `tools/sign.py`: x and y of a point on P-256.
 pub const KEY: &str = "f26fde453d532d6f656550c2658dd9ef952436eb59c659267a609c7fb7ee6b854f02976da3161370b99d64558c3585ab38083dacfabf0ae1e6d54867de435510";
@@ -104,27 +106,20 @@ pub enum Source {
     #[default]
     Nowhere,
     Web,
-    /// A folder, for the test. It looks at once and doesn't wait for a good moment.
+    /// A folder, for the test. It looks at once.
     Folder,
 }
 
-/// How a look for a new version, or its installation, went.
+/// How a look for a new version went, or an update.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Found {
     Nothing,
     /// The new program is on this PC, and it is the one that was signed.
-    Ready,
+    Ready(Version),
     /// No network, or an answer that makes no sense.
     Failed,
-    /// The new program was started, or Windows refused to.
-    Started,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Step {
-    Look,
-    /// If nobody has used the PC for this many minutes.
-    Install(u32),
+    /// The user wanted the update, but it couldn't start.
+    Stuck,
 }
 
 /// Minutes until the first look. The start of the PC is busy enough.
@@ -137,34 +132,48 @@ pub struct Updates {
     source: Source,
     /// Until the next look.
     minutes: u32,
-    ready: bool,
+    ready: Option<Version>,
+    /// The user knows about it since the last look.
+    asked: bool,
 }
 
 impl Updates {
     pub fn new(source: Source) -> Self {
-        Self { source, minutes: FIRST, ready: false }
+        Self { source, minutes: FIRST, ready: None, asked: false }
     }
 
-    /// Call it once a minute. `rest` is how long nobody must have used the PC,
-    /// or `None` while something is going on that a restart would disturb.
-    pub fn minute(&mut self, rest: Option<u32>) -> Option<Step> {
-        if self.source == Source::Nowhere {
-            return None;
-        }
+    /// Call it once a minute. Is it time to look for a new version?
+    pub fn minute(&mut self) -> bool {
         self.minutes = self.minutes.saturating_sub(1);
-        if self.minutes == 0 {
+        let now = self.source != Source::Nowhere && self.minutes == 0;
+        if now {
             self.minutes = DAY;
-            return Some(Step::Look);
         }
-        rest.filter(|_| self.ready).map(Step::Install)
+        now
     }
 
-    pub fn learn(&mut self, found: Found) -> Option<Step> {
-        self.ready = found == Found::Ready;
-        if found == Found::Failed {
-            self.minutes = HOUR;
+    pub fn learn(&mut self, found: Found) {
+        match found {
+            Found::Ready(version) => (self.ready, self.asked) = (Some(version), false),
+            Found::Nothing | Found::Stuck => self.ready = None,
+            Found::Failed => self.minutes = HOUR,
         }
-        (self.ready && self.source == Source::Folder).then_some(Step::Install(0))
+    }
+
+    pub fn forget(&mut self) {
+        self.ready = None;
+    }
+
+    pub fn ready(&self) -> Option<Version> {
+        self.ready
+    }
+
+    /// The version to ask about. Every look asks only once, so "Later" means
+    /// tomorrow.
+    pub fn question(&mut self) -> Option<Version> {
+        let new = self.ready.filter(|_| !self.asked);
+        self.asked = true;
+        new
     }
 }
 
@@ -209,9 +218,8 @@ mod tests {
     #[test]
     fn it_looks_after_the_start_and_then_once_a_day() {
         let mut updates = Updates::new(Source::Web);
-        let looks = |updates: &mut Updates, minutes: u32| {
-            (0..minutes).filter(|_| updates.minute(None) == Some(Step::Look)).count()
-        };
+        let looks =
+            |updates: &mut Updates, minutes: u32| (0..minutes).filter(|_| updates.minute()).count();
         assert_eq!(looks(&mut updates, FIRST), 1);
         assert_eq!(looks(&mut updates, DAY - 1), 0);
         assert_eq!(looks(&mut updates, 1), 1);
@@ -222,18 +230,19 @@ mod tests {
     }
 
     #[test]
-    fn it_installs_once_and_only_in_a_good_moment() {
+    fn every_look_asks_once() {
         let mut updates = Updates::new(Source::Web);
-        updates.minute(None);
-        updates.minute(None);
-        assert_eq!(updates.minute(Some(5)), None);
-        assert_eq!(updates.learn(Found::Ready), None);
-        assert_eq!(updates.minute(None), None);
-        assert_eq!(updates.minute(Some(5)), Some(Step::Install(5)));
-        // The shell says so if somebody uses the PC, and then it asks again.
-        assert_eq!(updates.minute(Some(5)), Some(Step::Install(5)));
-        updates.learn(Found::Started);
-        assert_eq!(updates.minute(Some(5)), None);
-        assert_eq!(Updates::new(Source::Folder).learn(Found::Ready), Some(Step::Install(0)));
+        assert_eq!(updates.question(), None);
+        let new = Version::parse("9.9.9").unwrap();
+        updates.learn(Found::Ready(new));
+        assert_eq!((updates.question(), updates.question()), (Some(new), None));
+        assert_eq!(updates.ready(), Some(new), "the menu still offers it");
+        // No network the next day doesn't take it away, and a good look asks again.
+        updates.learn(Found::Failed);
+        assert_eq!((updates.question(), updates.ready()), (None, Some(new)));
+        updates.learn(Found::Ready(new));
+        assert_eq!(updates.question(), Some(new));
+        updates.learn(Found::Nothing);
+        assert_eq!((updates.question(), updates.ready()), (None, None));
     }
 }

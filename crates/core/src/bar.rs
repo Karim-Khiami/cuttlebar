@@ -867,6 +867,7 @@ mod tests {
                 // The first pin is open, the others aren't.
                 exe: if n == 0 { exe(0) } else { exe(n + 100) },
                 minimized: false,
+                full: None,
                 calling: false,
             })
             .collect();

@@ -20,20 +20,21 @@ use crate::layout::{DipRect, PixelRect, to_dip, to_pixels};
 use crate::note::Note;
 use crate::options::Options;
 use crate::panel::{
-    Action, Anchor, Button, Menu, Prompt, RecentFile, Row, app_menu, bar_menu, window_menu,
+    Action, Anchor, Button, Menu, Prompt, Question, RecentFile, Row, app_menu, bar_menu,
+    window_menu,
 };
 use crate::pill::{Face, MediaRequest, Pill, Song, SoundRequest, Volume};
 use crate::quick::{Fact, Pictures, Quick, SystemRequest};
 use crate::screen::Front;
 use crate::search::{Entry, Session, Usage};
-use crate::settings::Settings;
+use crate::settings::{Hiding, Settings};
 use crate::start::Start;
 use crate::style::Style;
 use crate::switch::TRIAL_SECONDS;
 use crate::taskbar::RehideLimiter;
 use crate::tiles::Switcher;
 use crate::titles::{self, Titles};
-use crate::update::{Found, Source, Step, Updates};
+use crate::update::{Found, Source, Updates, WEBSITE};
 use crate::weather;
 
 mod hover;
@@ -191,7 +192,7 @@ pub enum Event {
     /// Explorer showed a taskbar window.
     TaskbarShown,
     GuardDied,
-    /// The answer to `Command::LookForUpdate`, or to `Command::Update`.
+    /// The answer to `Command::LookForUpdate`, or that an update couldn't start.
     Update(Found),
 }
 
@@ -306,8 +307,8 @@ pub enum Command {
     Playing(bool),
     /// Ask whether there is a new version, and fetch it.
     LookForUpdate,
-    /// Install it if nobody has used the PC for so many minutes.
-    Update(u32),
+    /// Install it now.
+    Update,
     HideTaskbarAgain,
     RestartGuard,
     /// Stop the guard's countdown and start this app at every login.
@@ -411,8 +412,8 @@ pub struct State {
     note: Note,
     /// What the shell was told about minimized windows.
     places: Vec<(isize, PixelRect)>,
-    /// The bar has gone below the edge of the screen.
-    away: bool,
+    /// The monitors where the bar has gone below the edge.
+    away: Vec<usize>,
     /// Minutes since the weather was asked for.
     weather_age: u32,
     updates: Updates,
@@ -435,18 +436,11 @@ pub struct State {
     watching: bool,
     has_keys: bool,
     beam: bool,
-    /// Seconds left to answer, and the button under the pointer.
-    prompt: Option<(u32, Option<Button>)>,
+    /// And the button under the pointer.
+    prompt: Option<(Question, Option<Button>)>,
     starting: Vec<Starting>,
     images: u64,
     measure: Rc<dyn Measure>,
-}
-
-fn carry_out(step: Step) -> Command {
-    match step {
-        Step::Look => Command::LookForUpdate,
-        Step::Install(rest) => Command::Update(rest),
-    }
 }
 
 impl State {
@@ -481,7 +475,7 @@ impl State {
             clips: Clips::default(),
             note: Note::new(setup.note, &*setup.measure),
             places: Vec::new(),
-            away: false,
+            away: Vec::new(),
             weather_age: 0,
             updates: Updates::new(setup.updates),
             pictures: Pictures::new(),
@@ -496,7 +490,7 @@ impl State {
             watching: false,
             has_keys: false,
             beam: false,
-            prompt: setup.trial.then_some((TRIAL_SECONDS, None)),
+            prompt: setup.trial.then_some((Question::Keep(TRIAL_SECONDS), None)),
             starting: Vec::new(),
             images: 0,
             measure: setup.measure,
@@ -594,27 +588,24 @@ impl State {
 
     /// Once a minute. A game has the PC for itself.
     fn look_after_updates(&mut self) -> Option<Command> {
-        if !self.settings.updates || self.game.is_some() {
-            return None;
-        }
-        let rest = self.rest_before_update();
-        self.updates.minute(rest).map(carry_out)
+        let may = self.settings.updates && self.game.is_none();
+        (may && self.updates.minute()).then_some(Command::LookForUpdate)
     }
 
-    /// An update closes the bar for two seconds, and what is only in memory is
-    /// gone after it. Returns how many minutes the user has to be away for
-    /// that, or `None` while it would disturb in any case.
-    fn rest_before_update(&self) -> Option<u32> {
-        const SHORT: u32 = 5;
-        const LONG: u32 = 60;
-        let busy = self.prompt.is_some()
-            || self.panel.is_some()
-            || self.menu.is_some()
-            || self.pill.has_timer()
-            || self.quick.is_awake()
-            || (0..self.screens.len()).any(|screen| self.is_covered(screen));
-        let copied = self.clips.get(0).is_some();
-        (!busy).then_some(if copied { LONG } else { SHORT })
+    /// Shows the notice about a new version as soon as it disturbs nobody.
+    fn ask_about_update(&mut self) -> Vec<Command> {
+        let covered = (0..self.screens.len()).any(|screen| self.is_covered(screen));
+        if self.prompt.is_some() || covered || !self.settings.updates {
+            return vec![];
+        }
+        let Some(version) = self.updates.question() else { return vec![] };
+        self.prompt = Some((Question::Update { version, loses: false }, None));
+        vec![Command::Redraw]
+    }
+
+    /// The first minute after a switch, with a question that can't wait.
+    fn is_on_trial(&self) -> bool {
+        matches!(self.prompt, Some((Question::Keep(_), _)))
     }
 
     /// Everything that depends on the settings changes at once.
@@ -632,6 +623,10 @@ impl State {
         }
         if (self.reserved(), self.reserved_above()) != reserved {
             commands.push(Command::ReadScreens);
+        }
+        if !self.settings.updates {
+            self.updates.forget();
+            self.prompt = self.prompt.filter(|_| self.is_on_trial());
         }
         commands.extend(self.redraw());
         commands
@@ -651,7 +646,11 @@ impl State {
 
     /// Height in dips of the strip that maximized windows should leave free.
     pub fn reserved(&self) -> f32 {
-        if self.settings.auto_hide { 0.0 } else { self.style.reserved() }
+        match self.settings.auto_hide {
+            Hiding::Never => self.style.reserved(),
+            // Full windows get the whole screen, or hiding would be no use.
+            Hiding::Full | Hiding::Always => 0.0,
+        }
     }
 
     /// The same at the upper edge.
@@ -698,7 +697,7 @@ impl State {
         let bar_begins = nodes.len();
         let content = self.content(bar.strip.is_some());
         bar.nodes(&content, &self.palette, pointer, &*self.measure, &mut nodes);
-        if self.away {
+        if self.away.contains(&screen) {
             // It slides below the edge. Only a thin line there still listens.
             let area = area(place);
             let way = area.bottom - bar.top() + 8.0;
@@ -876,8 +875,16 @@ impl State {
     /// The question is only asked on the main monitor.
     fn prompt_on(&self, screen: usize) -> Option<Prompt> {
         let (place, bar) = self.screens.get(screen).filter(|(s, _)| s.primary)?;
-        let (seconds, _) = self.prompt?;
-        Some(Prompt::place(seconds, area(place), bar.top() - 14.0))
+        let (mut question, _) = self.prompt?;
+        // A notice doesn't lie over something that the user has opened.
+        if !self.is_on_trial() && (self.panel.is_some() || self.menu.is_some()) {
+            return None;
+        }
+        if let Question::Update { loses, .. } = &mut question {
+            let copied = self.clips.get(0).is_some();
+            *loses = copied || self.pill.has_timer() || self.quick.is_awake();
+        }
+        Some(Prompt::place(question, area(place), bar.top() - 14.0))
     }
 
     fn set_screens(&mut self, screens: Vec<Screen>) {
@@ -913,11 +920,12 @@ impl State {
     /// them, so that the process can sleep.
     fn keep_up(&mut self) -> Vec<Command> {
         // First, because it can open or close a panel.
-        let mut commands = self.come_back();
+        let mut commands = self.ask_about_update();
+        commands.extend(self.come_back());
         commands.extend(self.watch_rest());
         commands.extend(self.look_after_text());
         let pill = self.open_kind() == Some(Kind::Pill);
-        let ticks = self.prompt.is_some() || self.pill.ticks(pill) || self.shows_load();
+        let ticks = self.is_on_trial() || self.pill.ticks(pill) || self.shows_load();
         let ticks = ticks || self.note.is_unsaved();
         if replace(&mut self.ticking, ticks) {
             commands.push(Command::Tick(ticks));
@@ -942,7 +950,8 @@ impl State {
     /// The numbers about the PC are on a screen right now.
     fn shows_load(&self) -> bool {
         let open = self.open_kind() == Some(Kind::Pill);
-        let visible = !self.away && (0..self.screens.len()).any(|s| !self.is_covered(s));
+        let shown = |s: usize| !self.away.contains(&s) && !self.is_covered(s);
+        let visible = (0..self.screens.len()).any(shown);
         self.pill.needs_load(open) && (open || visible)
     }
 
@@ -987,6 +996,7 @@ impl State {
                 self.set_screens(screens);
                 self.pointer = None;
                 self.pressed = None;
+                self.away.clear();
                 let mut commands = self.close_all();
                 if self.icon_pixels() > before {
                     commands.extend(self.load_icons(true));
@@ -1096,8 +1106,12 @@ impl State {
             Event::QuitRequested => self.save_note().into_iter().chain([Command::Exit]).collect(),
             Event::GuardDied => vec![Command::RestartGuard],
             Event::Update(found) => {
-                let step = self.updates.learn(found).filter(|_| self.settings.updates);
-                step.map(carry_out).into_iter().collect()
+                self.updates.learn(found);
+                if found != Found::Stuck {
+                    return vec![];
+                }
+                self.prompt = Some((Question::Stuck, None));
+                vec![Command::Redraw]
             }
             Event::TaskbarCreated | Event::TaskbarShown if self.mode == Mode::Full => {
                 match (self.limiter.allow(self.now), event) {
@@ -1117,12 +1131,12 @@ impl State {
     fn second(&mut self) -> Vec<Command> {
         let mut commands = Vec::new();
         match &mut self.prompt {
-            Some((seconds, _)) if *seconds > 1 => *seconds -= 1,
-            Some(_) => {
+            Some((Question::Keep(seconds), _)) if *seconds > 1 => *seconds -= 1,
+            Some((Question::Keep(_), _)) => {
                 self.prompt = None;
                 commands.push(Command::Undo);
             }
-            None => {}
+            _ => {}
         }
         commands.extend(self.pill.second(self.now));
         commands.extend(self.save_note());
@@ -1306,16 +1320,18 @@ impl State {
     }
 
     fn answer(&mut self, button: Button) -> Vec<Command> {
-        match button {
-            Button::Keep => {
-                self.prompt = None;
-                vec![Command::Keep, Command::Redraw]
+        let Some((question, _)) = self.prompt.take() else { return vec![] };
+        let mut commands = match (question, button) {
+            (Question::Keep(_), Button::Yes) => vec![Command::Keep],
+            (Question::Keep(_), Button::No) => vec![Command::Undo],
+            (Question::Update { .. }, Button::Yes) => vec![Command::Update],
+            (Question::Stuck, Button::Yes) => {
+                vec![Command::Ask(Request::Start { app: None, target: WEBSITE.into() })]
             }
-            Button::GoBack => {
-                self.prompt = None;
-                vec![Command::Undo, Command::Redraw]
-            }
-        }
+            (_, Button::No) => vec![],
+        };
+        commands.push(Command::Redraw);
+        commands
     }
 
     fn click(&mut self, app: u64) -> Vec<Command> {
@@ -1390,6 +1406,7 @@ impl State {
             Action::Overview => self.open_list(false, false),
             Action::Clips => self.open_panel(screen, Kind::Clips),
             Action::OpenSettings => self.open_panel(screen, Kind::Options),
+            Action::Update => vec![Command::Update],
             Action::GoBack => vec![Command::Undo],
             Action::Quit => vec![Command::Exit],
         }
@@ -1546,7 +1563,7 @@ impl State {
             (Target::Window, Some((app, window))) => {
                 window_menu(app, window.handle, self.front.maximized, sure)
             }
-            _ => bar_menu(self.can_undo, self.settings.clipboard),
+            _ => bar_menu(self.can_undo, self.settings.clipboard, self.updates.ready()),
         }
     }
 
@@ -1637,6 +1654,7 @@ mod tests {
     use crate::frame::{Content, Estimate};
     use crate::theme::Theme;
     use crate::titles::Can;
+    use crate::update::Version;
 
     const SCREEN: Screen = Screen {
         whole: PixelRect { x: 0, y: 0, width: 1920, height: 1200 },
@@ -1697,6 +1715,7 @@ mod tests {
             app_id: None,
             exe: exe.into(),
             minimized: false,
+            full: None,
             calling: false,
         }
     }
@@ -1789,9 +1808,9 @@ mod tests {
     #[test]
     fn keep_and_go_back() {
         let (mut state, _) = start(Mode::Full, true);
-        assert!(answer(&mut state, Button::GoBack).contains(&Command::Undo));
+        assert!(answer(&mut state, Button::No).contains(&Command::Undo));
         let (mut state, _) = start(Mode::Full, true);
-        let commands = answer(&mut state, Button::Keep);
+        let commands = answer(&mut state, Button::Yes);
         assert!(commands.contains(&Command::Keep) && commands.contains(&Command::Tick(false)));
         assert!(state.prompt.is_none());
         // Going back stays possible in the bar's own menu.
@@ -2491,7 +2510,7 @@ mod tests {
     #[test]
     fn a_hidden_bar_leaves_a_line_and_comes_back() {
         let (mut state, _) = start(Mode::Try, false);
-        let new = Settings { auto_hide: true, ..state.settings.clone() };
+        let new = Settings { auto_hide: Hiding::Always, ..state.settings.clone() };
         let commands = state.handle(Event::Settings(Box::new(new)), 0);
         assert_eq!(state.reserved(), 0.0);
         assert!(commands.iter().any(|c| matches!(c, Command::Wait(Some(_)))));
@@ -2512,6 +2531,45 @@ mod tests {
         state.handle(Event::PressedElsewhere, 0);
         state.handle(Event::Waited, 0);
         assert_eq!(state.view(0).unwrap().input.len(), 1);
+    }
+
+    #[test]
+    fn a_full_window_hides_only_the_bar_on_its_monitor() {
+        let (mut state, _) = start(Mode::Try, false);
+        let new = Settings { auto_hide: Hiding::Full, ..state.settings.clone() };
+        state.handle(Event::Settings(Box::new(new)), 0);
+        assert_eq!(state.reserved(), 0.0);
+        let shown = |state: &mut State| {
+            state.handle(Event::Waited, 0);
+            [0, 1].map(|screen| state.view(screen).unwrap().input.len() > 1)
+        };
+        assert_eq!(shown(&mut state), [true, true], "there is no full window");
+        // It sticks out to the next monitor by its invisible border.
+        let rect = PixelRect { x: -9, y: -9, width: 1938, height: 1218 };
+        let full = WindowInfo { full: Some(rect), ..window(1, "c:\\new.exe") };
+        let commands = state.handle(Event::Windows(vec![full.clone()]), 0);
+        assert!(commands.iter().any(|c| matches!(c, Command::Wait(Some(_)))));
+        assert_eq!(shown(&mut state), [false, true]);
+        // The other bar can be used without waking this one.
+        state.handle(Event::Moved { screen: 1, x: 300.0, y: 1430.0 }, 0);
+        assert_eq!(shown(&mut state), [false, true]);
+        // A small window in front of it changes nothing.
+        state.handle(Event::Windows(vec![window(2, "c:\\new.exe"), full.clone()]), 0);
+        state.handle(front(2), 0);
+        assert_eq!(shown(&mut state), [false, true]);
+        // The lower edge brings it back for as long as the pointer is there.
+        state.handle(Event::Moved { screen: 0, x: 300.0, y: 959.0 }, 0);
+        assert_eq!(shown(&mut state), [true, true]);
+        state.handle(Event::Gone, 0);
+        assert_eq!(shown(&mut state), [false, true]);
+        // A panel needs its bar.
+        state.handle(Event::StartKey, 0);
+        assert_eq!(shown(&mut state), [true, true]);
+        state.handle(Event::StartKey, 0);
+        assert_eq!(shown(&mut state), [false, true]);
+        let small = WindowInfo { minimized: true, ..full };
+        state.handle(Event::Windows(vec![small]), 0);
+        assert_eq!(shown(&mut state), [true, true]);
     }
 
     #[test]
@@ -2537,38 +2595,53 @@ mod tests {
     }
 
     #[test]
-    fn it_updates_itself_while_nothing_is_going_on() {
+    fn an_update_waits_for_a_click() {
         let (mut state, first) = start(Mode::Full, false);
         assert!(!first.contains(&Command::LookForUpdate));
         let mut minute = 0;
-        let mut pass = |state: &mut State, minutes: usize| -> Vec<Command> {
+        let mut pass = |state: &mut State, minutes: usize| {
             let step = |_| {
                 minute += 1;
                 let time = minute.to_string();
                 state.handle(Event::Clock(ClockText { time, ..Default::default() }), 0)
             };
-            let all = (0..minutes).flat_map(step);
-            all.filter(|c| matches!(c, Command::LookForUpdate | Command::Update(_))).collect()
+            let all: Vec<_> = (0..minutes).flat_map(step).collect();
+            assert!(!all.contains(&Command::Update), "nobody has clicked");
+            all.iter().filter(|c| **c == Command::LookForUpdate).count()
         };
-        assert_eq!(pass(&mut state, 60), [Command::LookForUpdate]);
-        state.handle(Event::Update(Found::Ready), 0);
-        assert_eq!(pass(&mut state, 1), [Command::Update(5)]);
-        // Never under an open panel, or while a timer runs.
+        assert_eq!(pass(&mut state, 60), 1);
+        // A game isn't disturbed. The notice comes after it.
+        let ready = Event::Update(Found::Ready(Version::parse("9.9.9").unwrap()));
+        let game = Front { window: 5, rect: SCREEN.whole, ..Default::default() };
+        state.handle(Event::Front(game), 0);
+        state.handle(ready.clone(), 0);
+        assert!(state.prompt.is_none());
+        state.handle(front(1), 0);
+        let commands = answer(&mut state, Button::No);
+        assert_eq!(commands, [Command::Redraw]);
+        assert_eq!(pass(&mut state, 100), 0);
+        assert!(state.prompt.is_none(), "later isn't today");
+        // The menu still has it.
+        let clock = middle(state.screens[0].1.rect_of(Target::Clock).unwrap());
+        click_at(&mut state, clock, MouseButton::Right);
+        assert!(choose(&mut state, "Update to 9.9.9").contains(&Command::Update));
+        // The next day it asks again, but not over an open panel.
         state.handle(Event::StartKey, 0);
-        assert_eq!(pass(&mut state, 5), []);
+        state.handle(ready.clone(), 0);
+        assert_eq!(state.prompt_on(0), None);
         state.handle(Event::StartKey, 0);
-        state.pill.start_timer(60, 0);
-        assert_eq!(pass(&mut state, 5), []);
-        state.pill.act(&Hit::StopTimer, 0);
-        // What was copied would be gone, so then it waits longer.
-        let on = Settings { clipboard: true, ..state.settings.clone() };
-        state.handle(Event::Settings(Box::new(on.clone())), 0);
-        state.handle(Event::Clip("one".into()), 0);
-        assert_eq!(pass(&mut state, 1), [Command::Update(60)]);
-        // The switch stops everything.
-        let off = Settings { updates: false, ..on };
+        assert!(answer(&mut state, Button::Yes).contains(&Command::Update));
+        // It says so if nothing came of it.
+        state.handle(Event::Update(Found::Stuck), 0);
+        let open = Request::Start { app: None, target: WEBSITE.into() };
+        assert!(answer(&mut state, Button::Yes).contains(&Command::Ask(open)));
+        // The switch takes everything away.
+        state.handle(ready, 0);
+        assert!(state.prompt.is_some());
+        let off = Settings { updates: false, ..state.settings.clone() };
         state.handle(Event::Settings(Box::new(off)), 0);
-        assert_eq!(pass(&mut state, 3000), []);
+        assert!(state.prompt.is_none() && state.updates.ready().is_none());
+        assert_eq!(pass(&mut state, 3000), 0);
     }
 
     #[test]

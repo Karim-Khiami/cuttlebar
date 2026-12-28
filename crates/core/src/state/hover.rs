@@ -4,6 +4,7 @@ use super::panels::Kind;
 use super::{Command, Request, State, area, replace};
 use crate::bar::Target;
 use crate::keyboard::Key;
+use crate::settings::Hiding;
 use crate::tiles::{Grid, Step, Switcher, Tile};
 
 /// How long the pointer has to rest, in milliseconds.
@@ -28,32 +29,52 @@ pub(super) enum Rest {
 }
 
 impl State {
-    /// Nobody uses the bar, so it may go away.
-    fn is_idle(&self) -> bool {
-        self.settings.auto_hide
-            && self.pointer.is_none()
-            && self.panel.is_none()
-            && self.menu.is_none()
-            && self.prompt.is_none()
-            && self.pressed.is_none()
+    /// The bar on this monitor may go away: the settings say so, and nobody uses
+    /// it.
+    fn is_idle(&self, screen: usize) -> bool {
+        let hides = match self.settings.auto_hide {
+            Hiding::Never => false,
+            Hiding::Full => self.has_full_window(screen),
+            Hiding::Always => true,
+        };
+        hides
+            && self.pointer.is_none_or(|(on, _)| on != screen)
+            && self.panel.as_ref().is_none_or(|p| p.screen != screen)
+            && self.menu.as_ref().is_none_or(|m| m.screen != screen)
+            && self.pressed.is_none_or(|(on, ..)| on != screen)
+            && self.prompt_on(screen).is_none()
+    }
+
+    /// The window in front isn't enough for this. A question of a maximized
+    /// program is a small window, and a click on another monitor changes nothing
+    /// here.
+    fn has_full_window(&self, screen: usize) -> bool {
+        self.screens.get(screen).is_some_and(|(place, _)| {
+            let places = self.windows.iter().filter(|w| !w.minimized).filter_map(|w| w.full);
+            places.into_iter().any(|full| place.whole.holds(full))
+        })
     }
 
     /// The bar comes back as soon as someone needs it.
     pub(super) fn come_back(&mut self) -> Vec<Command> {
-        if !self.away || self.is_idle() {
-            return vec![];
-        }
-        self.away = false;
-        vec![Command::Redraw]
+        let away = std::mem::take(&mut self.away);
+        let before = away.len();
+        self.away = away.into_iter().filter(|screen| self.is_idle(*screen)).collect();
+        super::redraw_if(self.away.len() < before)
     }
 
     fn rests_on(&self) -> Rest {
-        if self.is_idle() {
-            return if self.away { Rest::Nothing } else { Rest::Hide };
+        let goes = |screen| self.is_idle(screen) && !self.away.contains(&screen);
+        match self.rests_on_bar() {
+            Rest::Nothing if (0..self.screens.len()).any(goes) => Rest::Hide,
+            rest => rest,
         }
+    }
+
+    fn rests_on_bar(&self) -> Rest {
         let open = self.panel.as_ref().map(|p| (p.screen, p.kind));
         let passing = open.is_none_or(|(_, kind)| kind.closes_by_itself());
-        if !passing || self.menu.is_some() || self.pressed.is_some() || self.prompt.is_some() {
+        if !passing || self.menu.is_some() || self.pressed.is_some() || self.is_on_trial() {
             return Rest::Nothing;
         }
         let over = self.pointer.and_then(|(screen, p)| Some((screen, p.over?)));
@@ -105,7 +126,7 @@ impl State {
             }
             Rest::Close => self.close_panel(),
             Rest::Hide => {
-                self.away = true;
+                self.away = (0..self.screens.len()).filter(|s| self.is_idle(*s)).collect();
                 vec![Command::Redraw]
             }
         }

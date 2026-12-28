@@ -232,6 +232,7 @@ mod tests {
             app_id: None,
             exe: String::new(),
             minimized: false,
+            full: None,
             calling: false,
         }
     }

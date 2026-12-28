@@ -1,5 +1,5 @@
-//! Panels above the bar: the right-click menu, and the question after a switch
-//! from the other shell.
+//! Panels above the bar: the right-click menu, and questions such as the one after a
+//! switch from the other shell.
 
 use crate::app::APP_NAME;
 use crate::apps::App;
@@ -8,6 +8,7 @@ use crate::color::Palette;
 use crate::frame::{Align, Content, Measure, Node, NodeId};
 use crate::layout::DipRect;
 use crate::switch::other;
+use crate::update::Version;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
@@ -31,6 +32,7 @@ pub enum Action {
     Overview,
     Clips,
     OpenSettings,
+    Update,
     GoBack,
     Quit,
 }
@@ -109,7 +111,7 @@ pub fn window_menu(app: &App, window: isize, maximized: bool, sure: bool) -> Vec
     rows
 }
 
-pub fn bar_menu(can_undo: bool, clips: bool) -> Vec<Row> {
+pub fn bar_menu(can_undo: bool, clips: bool, new: Option<Version>) -> Vec<Row> {
     let mut rows = vec![
         Row::Title(APP_NAME.into()),
         Row::Item("Show all windows".into(), Action::Overview),
@@ -117,6 +119,9 @@ pub fn bar_menu(can_undo: bool, clips: bool) -> Vec<Row> {
     ];
     if clips {
         rows.insert(2, Row::Item("Clipboard history".into(), Action::Clips));
+    }
+    if let Some(version) = new {
+        rows.push(Row::Item(format!("Update to {version}"), Action::Update));
     }
     if can_undo {
         rows.push(Row::Item(format!("Go back to {}", other::NAME), Action::GoBack));
@@ -234,54 +239,93 @@ fn line(text: &str, size: f32, bold: bool, color: crate::color::Color) -> Conten
     Content::Text { text: text.into(), size, bold, align: Align::Left, color }
 }
 
-/// "Keep Tidebar?" with its countdown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Question {
+    /// Stay after the switch? Without an answer it goes back in so many seconds.
+    Keep(u32),
+    Update {
+        version: Version,
+        /// Something is going on that ends with the bar.
+        loses: bool,
+    },
+    /// The update couldn't start.
+    Stuck,
+}
+
+/// A question above the bar.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Prompt {
-    pub seconds: u32,
+    question: Question,
     pub rect: DipRect,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Button {
-    Keep,
-    GoBack,
+    Yes,
+    No,
 }
 
 impl Prompt {
-    pub fn place(seconds: u32, area: Area, bottom: f32) -> Self {
+    pub fn place(question: Question, area: Area, bottom: f32) -> Self {
         let (width, height) = (440.0, 148.0);
         let x = ((area.left + area.right - width) / 2.0).round();
-        Self { seconds, rect: DipRect::new(x, bottom - height, width, height) }
+        Self { question, rect: DipRect::new(x, bottom - height, width, height) }
     }
 
     fn buttons(&self) -> [(Button, DipRect); 2] {
         let button = |x| DipRect::new(self.rect.x + x, self.rect.y + 94.0, 196.0, 36.0);
-        [(Button::GoBack, button(20.0)), (Button::Keep, button(224.0))]
+        [(Button::No, button(20.0)), (Button::Yes, button(224.0))]
     }
 
     pub fn button_at(&self, x: f32, y: f32) -> Option<Button> {
         self.buttons().into_iter().find(|(_, r)| r.contains(x, y)).map(|(b, _)| b)
     }
 
+    /// The title, the text below it, and the words for no and yes.
+    fn words(&self) -> [String; 4] {
+        match self.question {
+            Question::Keep(seconds) => [
+                format!("Keep {APP_NAME}?"),
+                match seconds {
+                    1 => format!("Going back to {} in 1 second.", other::NAME),
+                    n => format!("Going back to {} in {n} seconds.", other::NAME),
+                },
+                format!("Go back to {}", other::NAME),
+                format!("Keep {APP_NAME}"),
+            ],
+            Question::Update { version, loses } => [
+                format!("{APP_NAME} {version} is here"),
+                match loses {
+                    true => "The bar starts again. This ends timers and clears copied texts.",
+                    false => "The bar starts again, which takes about two seconds.",
+                }
+                .into(),
+                "Later".into(),
+                "Update".into(),
+            ],
+            Question::Stuck => [
+                "The update didn't work".into(),
+                "The website has the new version too.".into(),
+                "Close".into(),
+                "Open the website".into(),
+            ],
+        }
+    }
+
     pub fn nodes(&self, palette: &Palette, over: Option<Button>, out: &mut Vec<Node>) {
         let r = self.rect;
         let back = Content::Glass(glass(palette, 0.92, 22.0));
         out.push(Node::new(NodeId::of("prompt"), r, back));
-        let going = match self.seconds {
-            1 => format!("Going back to {} in 1 second.", other::NAME),
-            n => format!("Going back to {} in {n} seconds.", other::NAME),
-        };
         let at = |y, height| DipRect::new(r.x + 20.0, r.y + y, r.width - 40.0, height);
-        let title = line(&format!("Keep {APP_NAME}?"), 20.0, true, palette.text);
+        let [title, text, no, yes] = self.words();
+        let title = line(&title, 20.0, true, palette.text);
         out.push(Node::new(NodeId::of("prompt title"), at(16.0, 30.0), title));
-        let text = line(&going, 14.0, false, palette.muted);
+        let text = line(&text, 14.0, false, palette.muted);
         out.push(Node::new(NodeId::of("prompt text"), at(50.0, 24.0), text));
-        for (button, place) in self.buttons() {
-            let (label, mut fill, color) = match button {
-                Button::Keep => (format!("Keep {APP_NAME}"), palette.accent, palette.on_accent),
-                Button::GoBack => {
-                    (format!("Go back to {}", other::NAME), palette.lift, palette.text)
-                }
+        for ((button, place), label) in self.buttons().into_iter().zip([no, yes]) {
+            let (mut fill, color) = match button {
+                Button::Yes => (palette.accent, palette.on_accent),
+                Button::No => (palette.lift, palette.text),
             };
             if over == Some(button) {
                 fill = palette.text.alpha(0.18).over(fill).alpha(fill.a.max(0.24));
@@ -316,6 +360,7 @@ mod tests {
             app_id: None,
             exe: "c:\\w.exe".into(),
             minimized: false,
+            full: None,
             calling: false,
         });
         let mut apps = Apps::default();
@@ -350,7 +395,8 @@ mod tests {
 
     #[test]
     fn going_back_is_only_offered_after_a_switch() {
-        let offers = |can| texts(&bar_menu(can, false)).iter().any(|t| t.contains(other::NAME));
+        let offers =
+            |can| texts(&bar_menu(can, false, None)).iter().any(|t| t.contains(other::NAME));
         assert!(offers(true) && !offers(false));
     }
 
@@ -375,14 +421,14 @@ mod tests {
 
     #[test]
     fn prompt_buttons_answer_where_they_are_drawn() {
-        let prompt = Prompt::place(30, AREA, 880.0);
+        let prompt = Prompt::place(Question::Keep(30), AREA, 880.0);
         for (button, r) in prompt.buttons() {
             assert_eq!(prompt.button_at(r.x + 9.0, r.y + 9.0), Some(button));
             assert!(r.x >= prompt.rect.x && r.x + r.width <= prompt.rect.x + prompt.rect.width);
         }
         assert_eq!(prompt.button_at(prompt.rect.x + 1.0, prompt.rect.y + 1.0), None);
         let mut nodes = Vec::new();
-        prompt.nodes(&Palette::sample(true), Some(Button::Keep), &mut nodes);
+        prompt.nodes(&Palette::sample(true), Some(Button::Yes), &mut nodes);
         assert_eq!(nodes.len(), 7);
     }
 }

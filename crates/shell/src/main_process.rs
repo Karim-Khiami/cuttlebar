@@ -15,6 +15,7 @@ use bar_core::keyboard::Taken;
 use bar_core::layout::to_pixels;
 use bar_core::safety::{self, SafetySteps};
 use bar_core::state::{Command, Event, Request, Screen, Setup, State};
+use bar_core::update::Found;
 use bar_platform::appbar::{Reservation, Side, Wish};
 use bar_platform::audio::{self, Audio};
 use bar_platform::clips::Listener;
@@ -94,6 +95,12 @@ fn run_alone(paths: &Paths, mode: Mode, options: &RunOptions) -> Outcome {
         report(files::write_safely(&paths.settings_file(), &settings));
     }
 
+    let pins = paths.pins();
+    if mode == Mode::Full && !paths.pins_file().exists() {
+        // From now on they are the user's own, whatever happens in Windows.
+        report(files::write_safely(&paths.pins_file(), &pins_to_text(&pins)));
+    }
+
     // The windows come first: if they fail, the taskbar was never touched.
     let window = Window::create()?;
     let fonts = Rc::new(Fonts::new().map_err(|e| format!("fonts: {e}"))?);
@@ -106,7 +113,7 @@ fn run_alone(paths: &Paths, mode: Mode, options: &RunOptions) -> Outcome {
         trial,
         can_undo,
         settings,
-        pins: paths.pins(),
+        pins,
         usage: paths.usage(),
         note: paths.note(),
         look: look::effects(),
@@ -268,10 +275,11 @@ fn run_alone(paths: &Paths, mode: Mode, options: &RunOptions) -> Outcome {
             Command::LookForUpdate => {
                 update::look(paths, options.feed.clone(), window.notifier());
             }
-            Command::Update(rest) => {
+            Command::Update => {
                 let feed = options.feed.as_deref();
-                if let Some(found) = update::begin(paths, mode, rest, feed, options.fault) {
-                    next.push_back(Event::Update(found));
+                if let Err(why) = update::begin(paths, mode, feed, options.fault) {
+                    log::write(&format!("updating: {why}"));
+                    next.push_back(Event::Update(Found::Stuck));
                 }
             }
             Command::HideTaskbarAgain => {

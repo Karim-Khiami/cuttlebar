@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::frame::ImageId;
+use crate::layout::PixelRect;
 
 /// What Windows tells us about a window.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,6 +15,8 @@ pub struct WindowInfo {
     /// Full path of the program.
     pub exe: String,
     pub minimized: bool,
+    /// Where it is, if it is maximized.
+    pub full: Option<PixelRect>,
     /// The app asks for attention by flashing.
     pub calling: bool,
 }
@@ -56,6 +59,43 @@ pub fn pins_from_other_shell(text: &str) -> Vec<Pin> {
         good.then(|| Pin { name: name.into(), open: open.into(), app_id, exe })
     };
     text.lines().filter_map(line).collect()
+}
+
+/// Takes the list apart in which Windows keeps what is pinned to its taskbar.
+/// Each entry has a zero, its length in four bytes and a path that only the shell
+/// of Windows understands. A byte of 255 ends the list.
+///
+/// Microsoft doesn't describe this list, so it may change. Anything unexpected
+/// ends the reading, because a broken path could crash the shell code.
+pub fn windows_pins(list: &[u8]) -> Vec<&[u8]> {
+    let mut found = Vec::new();
+    let mut rest = list;
+    while let [0, a, b, c, d, more @ ..] = rest {
+        let length = u32::from_le_bytes([*a, *b, *c, *d]) as usize;
+        let Some((path, next)) = more.split_at_checked(length) else { break };
+        if !is_shell_path(path) {
+            break;
+        }
+        found.push(path);
+        rest = next;
+    }
+    found
+}
+
+/// Parts that begin with their own length in two bytes, and a zero at the end.
+fn is_shell_path(path: &[u8]) -> bool {
+    let mut rest = path;
+    let mut parts = 0;
+    while let [a, b, ..] = rest {
+        match u16::from_le_bytes([*a, *b]) as usize {
+            0 => return parts > 0 && rest.len() == 2,
+            1 => return false,
+            length if length > rest.len() => return false,
+            length => rest = &rest[length..],
+        }
+        parts += 1;
+    }
+    false
 }
 
 /// The same app, whether it is known by its own id or by its program.
@@ -232,6 +272,7 @@ mod tests {
             app_id: app_id.map(String::from),
             exe: exe.into(),
             minimized: false,
+            full: None,
             calling: false,
         }
     }
@@ -242,6 +283,26 @@ mod tests {
             open: format!("{name}.lnk"),
             app_id: app_id.map(String::from),
             exe: exe.map(String::from),
+        }
+    }
+
+    #[test]
+    fn the_pins_of_windows_are_read_only_as_long_as_they_make_sense() {
+        // Two parts, with one byte and two bytes in them.
+        let path: &[u8] = &[3, 0, 7, 4, 0, 8, 9, 0, 0];
+        let entry = |path: &[u8]| [&[0][..], &(path.len() as u32).to_le_bytes(), path].concat();
+        let list = [entry(path), entry(path), vec![255]].concat();
+        assert_eq!(windows_pins(&list), [path, path]);
+        assert!(windows_pins(&[]).is_empty() && windows_pins(&[255]).is_empty());
+        // Cut off anywhere, only whole entries count.
+        for length in 0..list.len() {
+            let whole = length / entry(path).len();
+            assert_eq!(windows_pins(&list[..length]).len(), whole, "{length}");
+        }
+        let wrong: [&[u8]; 6] =
+            [&[], &[0, 0], &[1, 0, 0, 0], &[9, 0, 7, 0, 0], &[3, 0, 7], &[3, 0, 7, 0, 0, 1]];
+        for path in wrong {
+            assert!(windows_pins(&entry(path)).is_empty(), "{path:?}");
         }
     }
 
