@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cuttlebar downloads</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#10303f">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<style>
+main { max-width: 720px; margin: 0 auto; padding: 28px 20px 56px; }
+.home { display: inline-flex; align-items: center; gap: 9px; min-height: 44px; font-weight: 650; text-decoration: none; }
+h1 { font-size: 24px; letter-spacing: 0; margin-top: 26px; }
+.count { font: 650 clamp(72px, 22vw, 120px)/1 "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; letter-spacing: -0.03em; margin: 10px 0 6px; }
+.more { margin: 0; color: #d3dee2; }
+.more b { color: #fff; }
+table { width: 100%; border-collapse: collapse; margin-top: 40px; font-variant-numeric: tabular-nums; }
+caption { text-align: left; font-weight: 650; font-size: 20px; padding-bottom: 10px; }
+th, td { text-align: left; font-weight: 400; padding: 10px 0; border-top: 1px solid rgb(255 255 255 / 0.13); }
+thead th { color: #b9c9cf; font-size: 15px; border-top: 0; padding: 4px 0; }
+th:first-child { width: 5.5em; }
+td:last-child, th:last-child { width: 5.5em; text-align: right; }
+.bar { display: block; height: 10px; min-width: 2px; background: var(--sun); border-radius: 0 4px 4px 0; }
+.small { color: #b9c9cf; font-size: 15px; }
+</style>
+</head>
+<body>
+<main>
+  <a class="home" href="./"><img src="icon.svg" alt="" width="20" height="20"> Cuttlebar</a>
+  <h1>Downloads since 29 December 2026</h1>
+  <p class="count" id="new">…</p>
+  <p class="more" id="visit" role="status">Asking GitHub for the numbers</p>
+  <table hidden>
+    <caption>All downloads by version</caption>
+    <thead><tr><th scope="col">Version</th><th scope="col"><span hidden>Share</span></th><th scope="col">Downloads</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <p class="small" id="all"></p>
+  <p class="small">GitHub counts how often the file was downloaded. Someone who downloads it twice counts twice, and an update installed by the app counts too. The numbers from before 29 December 2026 include our own tests, so the big number leaves them out.</p>
+  <noscript><p>This page needs JavaScript to ask GitHub for the numbers.</p></noscript>
+</main>
+<script>
+"use strict";
+const PROJECTS = ["cuttlebar", "tidebar-downloads"];
+// What GitHub had counted when this page was made.
+const BEFORE = {"cuttlebar v0.7.0": 6, "cuttlebar v0.6.0": 7, "tidebar-downloads v0.7.0": 3, "tidebar-downloads v0.6.0": 2, "tidebar-downloads v0.5.0": 10, "tidebar-downloads v0.4.1": 3, "tidebar-downloads v0.4.0": 3, "tidebar-downloads v0.3.1": 23};
+const $ = id => document.getElementById(id);
+const files = n => n === 1 ? "1 download" : `${n.toLocaleString("en")} downloads`;
+const when = t => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+
+async function ask(project) {
+  const answer = await fetch(`https://api.github.com/repos/Karim-Khiami/${project}/releases?per_page=100`);
+  if (!answer.ok) throw new Error(answer.status === 403 || answer.status === 429 ? "GitHub allows only a few questions an hour. Try again later." : `GitHub answered with the error ${answer.status}.`);
+  return (await answer.json()).map(r => ({
+    key: `${project} ${r.tag_name}`, version: r.tag_name.replace(/^v/, ""),
+    count: r.assets.filter(a => a.name.endsWith(".exe")).reduce((sum, a) => sum + a.download_count, 0),
+  }));
+}
+
+// Remembers the total in this browser only. A visit within half an hour is the same visit.
+function lastVisit(total) {
+  try {
+    let seen = JSON.parse(localStorage.getItem("downloads") || "null");
+    const now = Date.now();
+    if (!seen) seen = { time: now, total, before: null };
+    else if (now - seen.time > 30 * 60e3) seen = { time: now, total, before: { time: seen.time, total: seen.total } };
+    else seen.total = total;
+    localStorage.setItem("downloads", JSON.stringify(seen));
+    return seen.before;
+  } catch { return null; }
+}
+
+async function show() {
+  try {
+    const releases = (await Promise.all(PROJECTS.map(ask))).flat();
+    const total = releases.reduce((sum, r) => sum + r.count, 0);
+    const fresh = releases.reduce((sum, r) => sum + Math.max(0, r.count - (BEFORE[r.key] || 0)), 0);
+    const versions = new Map();
+    for (const r of releases) versions.set(r.version, (versions.get(r.version) || 0) + r.count);
+    const most = Math.max(1, ...versions.values());
+    const rows = [...versions].sort((a, b) => b[0].localeCompare(a[0], "en", { numeric: true })).map(([version, count]) => {
+      const row = document.createElement("tr"), name = document.createElement("th"), middle = document.createElement("td"), number = document.createElement("td"), bar = document.createElement("span");
+      name.scope = "row"; name.textContent = version; number.textContent = count.toLocaleString("en");
+      bar.className = "bar"; bar.style.width = `${100 * count / most}%`; bar.hidden = !count; middle.append(bar); row.append(name, middle, number);
+      return row;
+    });
+    document.querySelector("tbody").replaceChildren(...rows);
+    document.querySelector("table").hidden = false;
+    $("new").textContent = fresh.toLocaleString("en");
+    const before = lastVisit(total);
+    $("visit").textContent = before ? `${files(Math.max(0, total - before.total))} since your last visit on ${when(before.time)}` : "Next time, this line shows what is new since your last visit.";
+    $("all").textContent = `${files(total)} in all, tests included. Checked ${when(Date.now())}.`;
+  } catch (error) {
+    if ($("new").textContent === "…") $("new").textContent = "?";
+    $("visit").textContent = error instanceof TypeError ? "GitHub can't be reached. Check your connection." : error.message;
+  }
+}
+show();
+setInterval(() => document.hidden || show(), 5 * 60e3);
+</script>
+</body>
+</html>
