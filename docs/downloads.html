@@ -53,7 +53,7 @@ const when = t => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "
 
 async function ask(project) {
   const answer = await fetch(`https://api.github.com/repos/Karim-Khiami/${project}/releases?per_page=100`);
-  if (!answer.ok) throw new Error(answer.status === 403 || answer.status === 429 ? "GitHub allows only a few questions an hour. Try again later." : `GitHub answered with the error ${answer.status}.`);
+  if (!answer.ok) throw new Error(answer.status === 403 || answer.status === 429 ? "GitHub answers only a few questions an hour, so try again later." : `GitHub answered with the error ${answer.status}.`);
   return (await answer.json()).map(r => ({
     key: `${project} ${r.tag_name}`, version: r.tag_name.replace(/^v/, ""),
     count: r.assets.filter(a => a.name.endsWith(".exe")).reduce((sum, a) => sum + a.download_count, 0),
@@ -73,9 +73,25 @@ function lastVisit(total) {
   } catch { return null; }
 }
 
-async function show() {
+// The last answer stays in this browser, for the times when GitHub gives none.
+function kept(answer) {
   try {
-    const releases = [...(await Promise.all(PROJECTS.map(ask))).flat(), ...HIDDEN];
+    if (answer) localStorage.setItem("downloads-answer", JSON.stringify(answer));
+    return JSON.parse(localStorage.getItem("downloads-answer") || "null");
+  } catch { return answer || null; }
+}
+
+async function show() {
+  let trouble = "", answer;
+  try {
+    answer = { time: Date.now(), releases: (await Promise.all(PROJECTS.map(ask))).flat() };
+    kept(answer);
+  } catch (error) {
+    trouble = error instanceof TypeError ? "GitHub can't be reached. Check your connection." : error.message;
+    answer = kept();
+  }
+  if (answer) {
+    const releases = [...answer.releases, ...HIDDEN];
     const total = releases.reduce((sum, r) => sum + r.count, 0);
     const fresh = releases.reduce((sum, r) => sum + Math.max(0, r.count - (BEFORE[r.key] || 0)), 0);
     const versions = new Map();
@@ -90,16 +106,17 @@ async function show() {
     document.querySelector("tbody").replaceChildren(...rows);
     document.querySelector("table").hidden = false;
     $("new").textContent = fresh.toLocaleString("en");
-    const before = lastVisit(total);
-    $("visit").textContent = before ? `${files(Math.max(0, total - before.total))} since your last visit on ${when(before.time)}` : "Next time, this line shows what is new since your last visit.";
-    $("all").textContent = `${files(total)} in all, tests included. Checked ${when(Date.now())}.`;
-  } catch (error) {
-    if ($("new").textContent === "…") $("new").textContent = "?";
-    $("visit").textContent = error instanceof TypeError ? "GitHub can't be reached. Check your connection." : error.message;
+    const before = trouble ? null : lastVisit(total);
+    $("visit").textContent = trouble ? `${trouble} These are the numbers from ${when(answer.time)}.` : before ? `${files(Math.max(0, total - before.total))} since your last visit on ${when(before.time)}` : "Next time, this line shows what is new since your last visit.";
+    $("all").textContent = `${files(total)} in all, tests included. Checked ${when(answer.time)}.`;
+  } else {
+    $("new").textContent = "?";
+    $("visit").textContent = trouble;
   }
 }
 show();
-setInterval(() => document.hidden || show(), 5 * 60e3);
+// GitHub answers 60 questions an hour for one connection, and each look here needs two.
+setInterval(() => document.hidden || show(), 30 * 60e3);
 </script>
 </body>
 </html>
