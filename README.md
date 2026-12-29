@@ -2,11 +2,11 @@
 
 A replacement for the taskbar, Start and Alt+Tab of Windows 11, written in Rust. It is one file of 2 MB with everything inside. It needs no administrator rights, has no account and sends no telemetry.
 
-[Website, where you can try the looks](https://karim-khiami.github.io/cuttlebar/) · [Download cuttlebar.exe](https://github.com/Karim-Khiami/cuttlebar/releases/latest/download/cuttlebar.exe) · [All versions](https://github.com/Karim-Khiami/cuttlebar/releases)
+[Website, where you can try the looks](https://karim-khiami.github.io/cuttlebar/) · [Download cuttlebar.exe](https://github.com/Karim-Khiami/cuttlebar/releases/latest/download/cuttlebar.exe) · [What is new](https://github.com/Karim-Khiami/cuttlebar/releases/latest)
 
 ![A desktop with Cuttlebar: a strip at the top, widgets on the right and the bar below](docs/desk.png)
 
-Up to version 0.5.0, it was called Tidebar. The older versions are in [the old project](https://github.com/Karim-Khiami/tidebar-downloads/releases). If you have one of them, Cuttlebar takes its place, and your settings and pins come along.
+It was called Tidebar before. If you have Tidebar, Cuttlebar takes its place, and your settings and pins come along.
 
 This is an early version. It was built and tested on one PC with one screen.
 
@@ -14,7 +14,7 @@ This is an early version. It was built and tested on one PC with one screen.
 
 Open `cuttlebar.exe`, and it asks what you want. Yes installs it in the place of the Windows taskbar. No only shows it beside your normal taskbar, and nothing changes on your PC.
 
-The file isn't signed yet, so Windows may warn you about an unknown publisher. Two virus scanners flag 0.7.0, and Windows Defender deleted some older versions. [This is what we know about it](#what-virus-scanners-say). Each release has the SHA-256 of its file.
+The file isn't signed yet, so Windows may warn you about an unknown publisher. Microsoft has checked 0.7.0 and cleared it. [Here is the proof](#what-virus-scanners-say). Each release has the SHA-256 of its file.
 
 To get the Windows taskbar back, right-click the clock on the bar and choose Quit, or open "Restore the Windows taskbar" in Start. To remove Cuttlebar, use the Windows settings, under Apps.
 
@@ -30,15 +30,13 @@ These are the places to look at first:
 
 ### What virus scanners say
 
-We built 0.5.0 and 0.7.0 from the code in these projects, and there is no malware in either of them.
+Microsoft checked version 0.7.0 and cleared it. Its virus scanner had flagged the file by mistake as `Trojan:Win32/Wacatac.B!ml`, so we sent it in. On 29 December 2026, Microsoft answered that it doesn't meet the criteria for malware, and removed the detection. [This is the answer](docs/microsoft.png), with our email address covered.
 
-Version 0.5.0 passed Microsoft's check. Microsoft's scanner had flagged it by mistake, so we sent the file in. The answer was "Not malware", and Microsoft removed the detection. [This is the answer](docs/microsoft.png), with our email address covered. On VirusTotal, [1 of 70 scanners still flags 0.5.0](https://www.virustotal.com/gui/file/a066e442fa70cc3ce33f561f15e12136e9056e40a6d8ad651ec504a505a66cae). That is Bkav Pro. Microsoft's scanner finds nothing in it now.
+On the same day, [1 of 67 scanners on VirusTotal](https://www.virustotal.com/gui/file/09f19ac8553148d08ba28b182b04e09a24e1436475594d376475f594cbcc51fb) still flagged it, and Microsoft's scanner found nothing any more. The one is Bkav Pro. It calls the file `W32.Malware.343B4CEA`, which is the word malware with a number and names no known virus. We think that it is a false alarm.
 
-Version 0.7.0 is the newest one, and Microsoft is still checking it. We sent it in on 29 December 2026. On that day, [2 of 69 scanners flagged it](https://www.virustotal.com/gui/file/09f19ac8553148d08ba28b182b04e09a24e1436475594d376475f594cbcc51fb). Bkav Pro calls the file `W32.Malware.343B4CEA`, which is the word malware with a number and names no known virus. Microsoft calls it `Trojan:Win32/Wacatac.B!ml`, the same name that it first gave 0.5.0. The `!ml` usually means that a machine-learning model made a guess. We think that both are false alarms.
+Scanners can get this wrong because Cuttlebar does some things that malware does too: it listens for the Windows key and Alt+Tab, starts with Windows and downloads its own updates. The file also has no signature yet, so Windows can't tell who made it. We are working on signing it.
 
-Until Microsoft answers, Windows Defender may delete 0.7.0. It did that on our own PC with 0.4.0 and 0.5.0, before Microsoft cleared them. The name there was `Trojan:Script/Wacatac.B!ml`. The Windows taskbar came back both times. Cuttlebar does some things that malware does too: it listens for the Windows key and Alt+Tab, starts with Windows and downloads its own updates. The file is also new and has no signature yet, so Windows can't tell who made it. We are working on signing it.
-
-Please don't turn off your virus scanner for Cuttlebar. If you would like to wait for Microsoft's answer, take [0.5.0](https://github.com/Karim-Khiami/tidebar-downloads/releases/tag/v0.5.0) for now. It still has the old name Tidebar, and its notice about 0.7.0 can wait until then.
+If Windows Defender still blocks the download, let it update itself first, under Windows Security > Virus & threat protection > Protection updates. Please don't turn off your virus scanner for Cuttlebar.
 
 ## Build it
 

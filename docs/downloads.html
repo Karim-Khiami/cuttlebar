@@ -45,6 +45,8 @@ td:last-child, th:last-child { width: 5.5em; text-align: right; }
 const PROJECTS = ["cuttlebar", "tidebar-downloads"];
 // What GitHub had counted when this page was made.
 const BEFORE = {"cuttlebar v0.7.0": 6, "cuttlebar v0.6.0": 7, "tidebar-downloads v0.7.0": 3, "tidebar-downloads v0.6.0": 2, "tidebar-downloads v0.5.0": 10, "tidebar-downloads v0.4.1": 3, "tidebar-downloads v0.4.0": 3, "tidebar-downloads v0.3.1": 23};
+// Releases that GitHub no longer lists, with the counts they had on that day.
+const HIDDEN = [{"key": "cuttlebar v0.6.0", "version": "0.6.0", "count": 7}, {"key": "cuttlebar v0.5.0", "version": "0.5.0", "count": 1}];
 const $ = id => document.getElementById(id);
 const files = n => n === 1 ? "1 download" : `${n.toLocaleString("en")} downloads`;
 const when = t => new Date(t).toLocaleString("en-GB", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
@@ -73,7 +75,7 @@ function lastVisit(total) {
 
 async function show() {
   try {
-    const releases = (await Promise.all(PROJECTS.map(ask))).flat();
+    const releases = [...(await Promise.all(PROJECTS.map(ask))).flat(), ...HIDDEN];
     const total = releases.reduce((sum, r) => sum + r.count, 0);
     const fresh = releases.reduce((sum, r) => sum + Math.max(0, r.count - (BEFORE[r.key] || 0)), 0);
     const versions = new Map();

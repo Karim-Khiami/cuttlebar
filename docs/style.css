@@ -102,9 +102,7 @@ figcaption b { display: block; color: #fff; font-size: 19px; }
 .check figcaption { color: var(--ink); }
 .proof { display: grid; gap: 40px; }
 .check .answer a { border-radius: 12px; }
-.check .answer a + a { margin-top: 12px; }
-.check .answer img { aspect-ratio: 750 / 302; }
-.check .answer a + a img { aspect-ratio: 750 / 64; }
+.check .answer img { aspect-ratio: 1040 / 426; }
 .private { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 clamp(28px, 5vw, 72px); margin-top: 40px; font-size: 18px; }
 
 #download .split { align-items: start; }
